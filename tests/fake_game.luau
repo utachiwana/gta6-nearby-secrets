@@ -39,7 +39,7 @@ local function plugin(name, text)
 			local hash, label, card, shown, x, y, z, on = string.match(one, "^(%d+) (%d+) (%d+) (%d+) (%S+) (%S+) (%S+) ([01])$")
 			if hash == nil then hash, label = string.match(one, "^(%d+) (%d+)$") end
 			assert(hash, "not understood: " .. one)
-			local h = tonumber(hash) assert(bit32.band(h, 0xFFF00000) == 0x57E00000 and bit32.band(h, 0x7FFFF) > 0)
+			local h = tonumber(hash) assert(bit32.band(h, 0xFFF00000) == 0x57F00000 and bit32.band(h, 0xFFFFF) > 0 and (label ~= "0" or card))
 			PLUGIN.defined[h] = { text = OUT.texts[tonumber(label)], card = card and OUT.texts[tonumber(card)], shown = shown and OUT.texts[tonumber(shown)], ids = card and { card, shown }, x = tonumber(x), y = tonumber(y), on = on }
 			PLUGIN.picked[h] = on == "1"
 		end
@@ -51,10 +51,12 @@ local function plugin(name, text)
 		local gone = 0 for i = #PLUGIN.save, 1, -1 do if PLUGIN.defined[PLUGIN.save[i]] == nil and gone < 8 then table.remove(PLUGIN.save, i) gone += 1 end end
 		deliver("nearby-secrets:tended", gone .. (if on == "1" then " yes" else " no"))
 	elseif name == "nearby-secrets:pick" then local h, on = string.match(text, "^(%d+) ([01])$") PLUGIN.picked[tonumber(h)] = on == "1"
+	elseif name == "nearby-secrets:who" then assert(text == "0" or text == "1") PLUGIN.who = text
 	elseif name == "nearby-secrets:send" then
-		local h = tonumber(text) local d = PLUGIN.defined[h] assert(d and d.text, "sent without words")
-		if PLUGIN.answer == "ok" then table.insert(OUT.notices, d.text) table.insert(OUT.sent, h) table.insert(PLUGIN.save, h) end
-		deliver("nearby-secrets:sent", text .. " " .. PLUGIN.answer)
+		local hash, quiet = string.match(text, "^(%d+) ([01])$") assert(PLUGIN.who == (if G.who == "player_lucia" then "1" else "0"), "sent on the wrong phone")
+		local h = tonumber(hash) local d = PLUGIN.defined[h] assert(d and (d.text ~= nil) == (quiet == "0"), "sent without words")
+		if PLUGIN.answer == "ok" then if d.text then table.insert(OUT.notices, d.text) end table.insert(OUT.sent, h) table.insert(PLUGIN.save, h) end
+		deliver("nearby-secrets:sent", hash .. " " .. PLUGIN.answer)
 	else error("event " .. name) end
 end
 local vise = { log = function(t) table.insert(OUT.logs, t) end, joaat = joaat, time = { clock = function() return G.now end },

@@ -23,9 +23,11 @@ Version: `VERSION` in `nearby_secrets.luau`, `kModVersion` in `plugin.cpp`, then
 
 ## His messages
 
-The game's scripts ask natives about every message: its record (`_GET_TEXT_MESSAGE_DATA`), its conversation (`_GET_MESSAGE_THREAD_DATA`), who takes part, its place (`_GET_LINKED_ITEMS`) and the words on the place (`_GET_LINKED_KEYS`). The plugin answers for messages numbered `0x57E.....`; bit 19 tells Lucia's phone from Jason's, the rest is a serial number. A message with a place has the flag `0x04000000`.
+The game's scripts ask natives about every message: its record (`_GET_TEXT_MESSAGE_DATA`), its conversation (`_GET_MESSAGE_THREAD_DATA`), who takes part, its place (`_GET_LINKED_ITEMS`) and the words on the place (`_GET_LINKED_KEYS`). The plugin answers for messages numbered `0x57F.....`, a serial number. Those of the first build were `0x57E.....`, in a conversation for each character; the version of the data is another one now, so the game's update code drops them. A message with a place has the flag `0x04000000`.
 
 - **Sending** calls the game's own function, `shared` `0x6E57ED`, on the story script's turn. Sound, notification and the unread mark are the game's. Deleting the oldest one is `0x32271C`.
+- **One conversation on both phones.** The game puts a conversation on the phone of each of its people (`0x6E57ED` when a message comes, `0x36185A` after a load), and `story000` makes a reminder for each. So the plugin names Jason, Lucia and the stand-in there. To the phone's screens (`gamemodes`) three people are a group, with their number and names on it, so those get two: the stand-in first, as the first one who is not the player is the other side, and the one played now. The plugin tells who asks by the program in the call frame (`0x08`).
+- **Several places.** The screens take the first place of a message and no more (`gamemodes` `0x2CC7C3`, `0x104D..`). A message without words is only its place, so a text about several areas is the text with the first of them and then a message for each of the others, sent without sound and notification. The script keeps those with the line `place`.
 - **The messages' object** is found by its class in the script heap. After a save is loaded again the old one stays in memory for a while; the live one is marked in three unused bytes when the game's own code works with it.
 - **His name.** The game names a conversation only if the other side is among the contacts, so a known contact stands in, and his name and picture are put in where the game asks because of our message (seen in the script's call frames).
 - **Choosing the place** sets a waypoint in the game. The plugin sees that it is ours, swallows it and tells the script, which draws the circle.
@@ -48,7 +50,8 @@ Names and descriptions in the menu follow the game's own texts: `openrage-cli gt
 
 - Goods: the interior exists and the entity set with the thing is active in it (`IS_INTERIOR_ENTITY_SET_ACTIVE`). Taken: the object was seen lying there and is gone with the player within 4 m in the same interior. Five seconds next to an empty spot cross it out, but only once the game has told us of some thing lying in its place (`sees`): until then its silence proves nothing.
 - Gang's places and labs: the game has a list of places with their state. `_FIND_CLOSEST_LOCATION_OF_TYPE` with type 0 gives the closest of any type (the handler looks a type up and takes all when there is none); `_IS_UNAVAILABLE_CONTENT_LOCATION` is for what the story has not opened, `_IS_DISCOVERED_CONTENT_LOCATION` for what is on the map. No tip if the game's list has nothing within 60 m. Found: discovered. The 20 Kitty Litter labs never get on the map; the game puts a burnt building in the place of a destroyed one, and `IS_IPL_ACTIVE_HASH` of it (from CompletionistVI, after the place in `places.luau`) says so at any distance.
-- Goods and watches also ask for the place they are in: silent if it is not open yet, and for goods if it is a shop to rob or a gang's place that is on the map.
+- Goods and watches also ask for the place they are in: silent if it is not open yet, and for goods if it is a shop to rob.
+- Goods within 60 m of a gang's place or a lab, and watches within 30 m, belong to it (`base`). `covered` keeps them out of texts and names: while the place is to be found only the place is named, and later nothing. With hideouts or labs switched off they are named like any others. An area with nothing else left counts as done.
 - Collectibles: `_COLLECTABLE_GET_NUM_FOUND` of the item.
 - Watches and doubloons: the game's count goes up by one with the player within 15 m.
 - Cars: the story nodes of Randy's list (`vise.story.flow_active_node`). Taken: the player is in that car.
@@ -98,7 +101,7 @@ The scripts in `tools/` are a record of the work, not a finished pipeline.
 | `nearby secrets: 1.0.0: ready, 1061 places in 853 areas, contact true` | The script is set up. |
 | `nearby secrets: plugin 1.0.0` | They talk to each other. |
 | `nearby secrets: tip t2 about AbCd, 90 km/h` | A tip, its line and areas. |
-| `nearby secrets: message 57E00001 sent, 1 of his in the save data, stand-in ...` | The game took it. 0 means it is not in the save data. |
+| `nearby secrets: message 57F00001 sent, 1 of his in the save data, stand-in ...` | The game took it. 0 means it is not in the save data. |
 | `nearby secrets: keeps quiet: a mission` / `may write again` | Something is near, but this is not the moment: a cutscene, a mission or the police. |
 | `nearby secrets: gAbCd is place 0123ABCD: open` | What the game says of a gang's place or a lab: open, known, not open yet, not in the game's list. |
 | `nearby secrets: menu opened` | His menu. The UI kit's own lines start with `ui_kit:`. |

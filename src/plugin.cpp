@@ -4,8 +4,9 @@
 // what each is for) and talks to scripts/nearby_secrets.luau by VISE events. All payloads are a line of numbers:
 //   nearby-secrets:words   name old picture         labels of his name and of a message without words, his picture (hex)
 //   nearby-secrets:define  hash text card shown x y z on  a message: labels (the place's own, and when it is on the map), its place, whether its circle is on the map;
-//                       hash text                a message without a place. Several are divided by ';'
-//   nearby-secrets:send    hash                     send it; the answer is
+//                       hash text                a message without a place. text 0: only the place is shown. Several are divided by ';'
+//   nearby-secrets:who     0|1                      who is played now: Jason or Lucia
+//   nearby-secrets:send    hash 0|1                 send it, with 1 without sound and notification; the answer is
 //   nearby-secrets:sent    hash ok|later|twice|failed
 //   nearby-secrets:pick    hash 0|1                 the circle was drawn or taken away by the script
 //   nearby-secrets:chosen  hash 0|1                 the player chose the place in the message
@@ -298,14 +299,15 @@ void VISE_CALL on_define(void*, vise_str_view_t, vise_str_view_t payload)
 }
 void VISE_CALL on_send(void*, vise_str_view_t, vise_str_view_t payload)
 {
-    const uint32_t hash = static_cast<uint32_t>(std::strtoul(text_of(payload).c_str(), nullptr, 10));
-    if (!tips::Messages::ours(hash))
+    unsigned hash = 0;
+    int quiet = 0;
+    if (std::sscanf(text_of(payload).c_str(), "%u %d", &hash, &quiet) != 2 || !tips::Messages::ours(hash))
         return;
-    const tips::Sent sent = on ? messages.send(hash, ask(kSlots)) : tips::Sent::failed;
+    const tips::Sent sent = on ? messages.send(hash, quiet != 0, ask(kSlots)) : tips::Sent::failed;
     const char* names[] = {"ok", "later", "twice", "failed"};
     if (sent == tips::Sent::ok)
         logf(VISE_LOG_INFO, "nearby secrets: message %08X sent, %d of his in the save data, stand-in %08X", hash,
-             messages.kept, messages.stand_in(tips::Messages::side(hash)));
+             messages.kept, messages.stand_in());
     else if (sent != tips::Sent::later)
         logf(VISE_LOG_WARN, "nearby secrets: message %08X not sent: %s", hash, messages.why);
     else {
@@ -318,6 +320,7 @@ void VISE_CALL on_send(void*, vise_str_view_t, vise_str_view_t payload)
     std::snprintf(text, sizeof text, "\"%u %s\"", hash, names[static_cast<int>(sent)]);
     (void)host.emit_event("nearby-secrets:sent", text);
 }
+void VISE_CALL on_who(void*, vise_str_view_t, vise_str_view_t payload) { messages.set_player(text_of(payload) == "1"); }
 void VISE_CALL on_forget(void*, vise_str_view_t, vise_str_view_t) { messages.forget(); }
 void VISE_CALL on_tend(void*, vise_str_view_t, vise_str_view_t payload)
 {
@@ -419,6 +422,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* api, vise_plugin_info_v1* info)
     vise_handle_t ignored{};
     (void)host.subscribe_event("nearby-secrets:words", &on_words, nullptr, &ignored);
     (void)host.subscribe_event("nearby-secrets:define", &on_define, nullptr, &ignored);
+    (void)host.subscribe_event("nearby-secrets:who", &on_who, nullptr, &ignored);
     (void)host.subscribe_event("nearby-secrets:send", &on_send, nullptr, &ignored);
     (void)host.subscribe_event("nearby-secrets:pick", &on_pick, nullptr, &ignored);
     (void)host.subscribe_event("nearby-secrets:forget", &on_forget, nullptr, &ignored);

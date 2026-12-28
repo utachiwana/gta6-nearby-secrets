@@ -2,10 +2,11 @@
 //
 // The game's scripts learn everything about a text message from a few natives: what it is, whose conversation it
 // belongs to, who takes part, which place it shows. Those natives are hooked (plugin.cpp), and this file answers for
-// our two conversations, one on Jason's phone and one on Lucia's. A message is sent by the game's own function, so it
-// comes with the game's sound and notification, is unread at first and is saved like any other.
+// our conversation. It is one for both characters: the game puts a conversation on the phone of everyone who takes part.
+// A message is sent by the game's own function, so it comes with the game's sound and notification, is unread at first
+// and is saved like any other.
 //
-// The save. The messages live in one array of slots, a run of them per conversation. Ours come after all of the
+// The save. The messages live in one array of slots, a run of them per conversation. Ours comes after all of the
 // game's, so nothing of the game's moves. The number of the data's version is another one too: a save made without the
 // mod is rebuilt by the game's own update code when it is loaded (that gives the array its extra room), and a save
 // made with the mod is rebuilt again when it is loaded without it, which drops the messages the game does not know.
@@ -14,6 +15,7 @@
 // made-up game.
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <cstring>
 #include <memory>
@@ -43,21 +45,22 @@ constexpr uint32_t joaat(const char* s)
     return h + (h << 15);
 }
 
-constexpr uint32_t kPrefix = 0x57E00000u; // the upper 12 bits of our messages; bit 19: Lucia's; the rest: a serial number
-constexpr uint32_t kPrefixMask = 0xFFF00000u;
-constexpr uint32_t kSerials = 1u << 19;
-// The three names below are the mod's working name: they are in saves, so they stay.
-constexpr uint32_t kThread[2] = {joaat("street_tips_conversation_jason"), joaat("street_tips_conversation_lucia")};
+// The upper 12 bits of our messages; the rest is a serial number. The first build had a conversation for each character, numbered
+// 0x57E.....: the game drops those when it loads such a save, as it does without the mod.
+constexpr uint32_t kPrefix = 0x57F00000u, kPrefixMask = 0xFFF00000u;
+// This name and the one of the reminder are from the mod's working name: they are in saves, so they stay.
+constexpr uint32_t kThread = joaat("street_tips_conversation");
 constexpr uint32_t kPlayer[2] = {joaat("player_jason"), joaat("player_lucia")};
-constexpr int32_t kRun = 32;            // saved slots of a conversation
-constexpr int kKeep = 28;               // messages kept in it: the oldest goes when the next one comes
-constexpr int32_t kVersion = 0x53540100; // added to the version of the game's data
+constexpr int32_t kRun = 64;            // saved slots of the conversation
+constexpr int kKeep = 56;               // messages kept in it: the oldest goes when the next one comes
+constexpr int32_t kVersion = 0x53540101; // added to the version of the game's data
 constexpr uint32_t kPlaceCard = 0x04000000u, kShortTyping = 0x200u; // flags of a message
 
 // Script types by their hashes, and functions of the script library `shared` by their offsets.
 constexpr uint64_t kModelType = 0x8AA3A8529A0B53B0ull, kOwnerType = 0x01822F87B44ADA98ull,
                    kListsType = 0x95C0B0401FF5DD18ull, kContactsType = 0x9060DBE9DC0BF0C9ull;
 constexpr uint64_t kCardType = 0xBF5E4BB31863F4BBull; // of `gamemodes`: a place shown in an open conversation, its words at 0x10
+constexpr uint32_t kScreensProgram = joaat("gamemodes"); // the phone's screens and the notifications
 constexpr uint32_t kSharedProgram = 0x08D17348u, kStoryProgram = 0x5B5EEFFEu, kSharedCode = 10298695u;
 constexpr uint32_t kSend = 0x6E57ED, kDelete = 0x32271C, kKnown = 0x343CC0, kPhone = 0x343DBF;
 // The reminders on the phone's home screen: one list for each character, made anew whenever a save is loaded.
@@ -140,9 +143,10 @@ public:
     const char* why = ""; // why the last send() did not work
     int kept = 0;         // after a send: how many messages of his the save data holds; 0: the new one is not there
 
-    static bool ours(uint32_t hash) { return (hash & kPrefixMask) == kPrefix && (hash & (kSerials - 1u)) != 0u; }
-    static int side(uint32_t hash) { return static_cast<int>(hash >> 19 & 1u); }
-    static int side_of_thread(uint32_t thread) { return thread == kThread[0] ? 0 : thread == kThread[1] ? 1 : -1; }
+    static bool ours(uint32_t hash) { return (hash & kPrefixMask) == kPrefix && (hash & ~kPrefixMask) != 0u; }
+
+    // Who is played now: 0 for Jason, 1 for Lucia.
+    void set_player(int who) { who_ = who; }
 
     void define(uint32_t hash, uint32_t text, bool place, uint32_t card, uint32_t card_on, float x, float y, float z, bool picked)
     {
@@ -199,7 +203,7 @@ public:
             return false;
         std::lock_guard guard(lock_);
         Message& m = at(hash);
-        m.put<uint32_t>(0x14, stand_in_[side(hash)]);
+        m.put<uint32_t>(0x14, stand_in_[who_]);
         if (!m.known) // read while a save was loading, maybe before his words were here
             m.put<uint32_t>(0x10, old_label);
         if (c->args[1])
@@ -209,29 +213,34 @@ public:
     }
     bool thread_data(const NativeCtx* c, int32_t game_slots)
     {
-        const int who = side_of_thread(static_cast<uint32_t>(c->args[0]));
-        if (who < 0)
+        if (static_cast<uint32_t>(c->args[0]) != kThread)
             return false;
-        uint8_t* r = threads_[who];
+        uint8_t* r = thread_;
         const auto put = [r](size_t at, auto v) { std::memcpy(r + at, &v, sizeof v); };
         put(0x00, picture);
-        put(0x08, kThread[who]);
+        put(0x08, kThread);
         put(0x0C, name_label);
-        put(0x18, game_slots + who * kRun);
+        put(0x18, game_slots);
         put(0x1C, kRun);
         if (c->args[1])
             *reinterpret_cast<uint8_t*>(c->args[1]) = 1;
         *c->result = reinterpret_cast<uint64_t>(r);
         return true;
     }
+    // Both characters take part, so both have the conversation on their phones and among the reminders. But the screens
+    // show three people as a group, and the story has the partner react to a message: those hear of two, him first, for
+    // they take the first one who is not the player for the other side.
     bool participants(const NativeCtx* c)
     {
-        const int who = side_of_thread(static_cast<uint32_t>(c->args[0]));
-        if (who < 0)
+        if (static_cast<uint32_t>(c->args[0]) != kThread)
             return false;
-        people_[who][0] = kPlayer[who];
-        people_[who][1] = stand_in_[who];
-        return span(c, people_[who], 2, 4);
+        const int who = who_;
+        if (asks_for_two()) {
+            two_[0] = stand_in_[who], two_[1] = kPlayer[who];
+            return span(c, two_, 2, 4);
+        }
+        all_people_[0] = kPlayer[0], all_people_[1] = kPlayer[1], all_people_[2] = stand_in_[who];
+        return span(c, all_people_, 3, 4);
     }
     bool places(const NativeCtx* c)
     {
@@ -252,7 +261,7 @@ public:
         return span(c, &m.card[m.picked], has_place(m), 4);
     }
     static int32_t version(int32_t game) { return game + kVersion; }
-    static int32_t slots(int32_t game) { return game > 0 ? game + 2 * kRun : game; }
+    static int32_t slots(int32_t game) { return game > 0 ? game + kRun : game; }
 
     // The phone treats a place as chosen when the waypoint is on it. Ours is chosen when its circle is on the map.
     bool waypoint_active(const NativeCtx* c)
@@ -299,7 +308,8 @@ public:
 
     // ---- Sending. On the script thread, between two runs of the story script. ----
 
-    Sent send(uint32_t hash, int32_t game_slots)
+    // `quiet`: without the sound and the notification, as it comes right after another one.
+    Sent send(uint32_t hash, bool quiet, int32_t game_slots)
     {
         uint64_t vm = 0, shared = 0;
         if (const Sent s = ready(vm, shared); s != Sent::ok)
@@ -308,10 +318,8 @@ public:
         if (!model)
             return Sent::later;
 
-        const int who = side(hash);
-        const int32_t first = game_slots + who * kRun;
         std::vector<uint32_t> run;
-        if (!read_run(model, first, run))
+        if (!read_run(model, game_slots, run))
             return no("the save has no room for his messages", Sent::failed);
         for (const uint32_t h : run)
             if (h == hash)
@@ -325,25 +333,11 @@ public:
                 return Sent::later;
         }
 
-        const uint64_t contacts = load<uint64_t>(model + 0x10);
-        uint64_t phone = 0;
-        if (!env.call(vm, shared, kPhone, &contacts, 1, &phone, 1))
-            return no("the phone could not be read", Sent::failed);
-        if (static_cast<uint32_t>(phone) == 0)
-            return no("the player has no phone now", Sent::later);
-        for (const uint32_t person : kPeople) {
-            const uint64_t args[] = {contacts, person, static_cast<uint32_t>(phone)};
-            uint64_t known = 0;
-            if (!env.call(vm, shared, kKnown, args, 3, &known, 1))
-                return no("the contacts could not be read", Sent::failed);
-            if (static_cast<uint8_t>(known)) {
-                stand_in_[who] = person;
-                break;
-            }
-        }
+        if (const Sent s = find_stand_in(vm, shared, model); s != Sent::ok)
+            return s;
 
         // What the game's missions send: unread (4096), with a notification (the byte at 13).
-        const uint64_t args[] = {model, hash | 0x0010000000000000ull, 4096ull | 1ull << 40, 0};
+        const uint64_t args[] = {model, hash | 0x0010000000000000ull, 4096ull | (quiet ? 0ull : 1ull << 40), 0};
         uint64_t got = 0;
         if (!env.call(vm, shared, kSend, args, 4, &got, 1))
             return no("the game's send function did not finish", Sent::failed);
@@ -352,7 +346,7 @@ public:
         why = "";
         run.clear();
         kept = 0;
-        if ((model = locate()) && read_run(model, first, run))
+        if ((model = locate()) && read_run(model, game_slots, run))
             for (const uint32_t h : run)
                 kept = h == hash ? static_cast<int>(run.size()) : kept;
         return Sent::ok;
@@ -371,28 +365,28 @@ public:
         uint64_t model = locate();
         if (!model)
             return Sent::later;
-        for (int who = 0; who < 2; ++who) {
-            std::vector<uint32_t> run;
-            if (!read_run(model, game_slots + who * kRun, run))
-                return no("the save has no room for his messages", Sent::failed);
-            for (const uint32_t hash : run) {
-                if (!ours(hash) || side(hash) != who || is_known(hash))
-                    continue;
-                if (deleted == 8)
-                    return Sent::ok;
-                const uint64_t args[] = {model, hash};
-                uint64_t gone = 0;
-                if (!env.call(vm, shared, kDelete, args, 2, &gone, 1) || !static_cast<uint8_t>(gone))
-                    return no("an old message could not be deleted", Sent::failed);
-                ++deleted;
-                if (!(model = locate())) // the call may have moved it
-                    return Sent::later;
-            }
+        std::vector<uint32_t> run;
+        if (!read_run(model, game_slots, run))
+            return no("the save has no room for his messages", Sent::failed);
+        for (const uint32_t hash : run) {
+            if (!ours(hash) || is_known(hash))
+                continue;
+            if (deleted == 8)
+                return Sent::ok;
+            const uint64_t args[] = {model, hash};
+            uint64_t gone = 0;
+            if (!env.call(vm, shared, kDelete, args, 2, &gone, 1) || !static_cast<uint8_t>(gone))
+                return no("an old message could not be deleted", Sent::failed);
+            ++deleted;
+            if (!(model = locate())) // the call may have moved it
+                return Sent::later;
         }
+        if (!run.empty())
+            (void)find_stand_in(vm, shared, model); // the one played now may know other people than the one before
         return Sent::ok;
     }
 
-    // Keeps him among the reminders of the characters he has written to, or takes him out. `again`: also try once more to
+    // Keeps him among the reminders of both characters once he has written, or takes him out. `again`: also try once more to
     // have the reminder open his conversation.
     Pinned pin(bool want, uint32_t text, bool again, int32_t game_slots)
     {
@@ -410,11 +404,8 @@ public:
         const uint64_t model = locate();
         if (!model)
             return Pinned::later;
-        bool wrote[2]{};
-        for (int who = 0; who < 2; ++who) {
-            std::vector<uint32_t> run;
-            wrote[who] = read_run(model, game_slots + who * kRun, run) && !run.empty();
-        }
+        std::vector<uint32_t> run;
+        const bool wrote = read_run(model, game_slots, run) && !run.empty();
         if (as_it_should_be(want, wrote, text, again)) // nearly always; looking through the memory takes time
             return want ? Pinned::yes : Pinned::no;
         // More than one set after a save is loaded again. The old ones are of no use to the game, and changing them does no
@@ -422,7 +413,7 @@ public:
         size_t sets = 0;
         for (size_t n = 0; n < (sets = find_all(reminders_class_).size()) && n < 6; ++n)
             for (int who = 0; who < 2; ++who) {
-                const Pinned done = want ? put_in(vm, shared, n, who, wrote[who], text, again) : take_out(vm, shared, n, who);
+                const Pinned done = want ? put_in(vm, shared, n, who, wrote, text, again) : take_out(vm, shared, n, who);
                 if (done == Pinned::failed)
                     return done;
             }
@@ -432,7 +423,7 @@ public:
         for (const uint64_t set : find_all(reminders_class_))
             for (int who = 0; who < 2; ++who) {
                 const Rows r = rows(set, who);
-                if (r.list && want && wrote[who] && (!r.mine || !opens(r.mine)))
+                if (r.list && want && wrote && (!r.mine || !opens(r.mine)))
                     direct = false;
             }
         return want ? Pinned::yes : Pinned::no;
@@ -459,16 +450,17 @@ public:
     }
     bool direct = false; // after pin(): the reminder opens his conversation, not the list of all of them
 
-    uint32_t stand_in(int who) const { return stand_in_[who]; }
+    uint32_t stand_in() const { return stand_in_[who_]; }
     int cards_shown = -1; // after a choice: how many open cards got their new words
 
 private:
     std::mutex lock_;
     std::unordered_map<uint32_t, std::unique_ptr<Message>> all_;
     std::unordered_map<uint64_t, Message*> by_record_, by_place_;
-    alignas(16) uint8_t threads_[2][32]{};
-    alignas(16) uint32_t people_[2][2]{};
-    uint32_t stand_in_[2] = {joaat("randy"), joaat("randy")};
+    alignas(16) uint8_t thread_[32]{};
+    alignas(16) uint32_t two_[2]{}, all_people_[3]{};
+    std::atomic<int> who_{0};
+    uint32_t stand_in_[2] = {joaat("randy"), joaat("randy")}; // for each character: they know different people
     uint64_t model_class_ = 0;
     uint32_t last_chosen_ = 0;
     uint32_t mark_ = 0; // of the save data in use, see note_model()
@@ -501,6 +493,27 @@ private:
         if (!env.readable(shared, 0x100) || load<uint32_t>(shared + 0x10) != kSharedProgram ||
             load<uint32_t>(shared + 0xF8) != kSharedCode)
             return no("the game's scripts are of another version", Sent::failed);
+        return Sent::ok;
+    }
+    // Someone the character played now has among the contacts.
+    Sent find_stand_in(uint64_t vm, uint64_t shared, uint64_t model)
+    {
+        const uint64_t contacts = load<uint64_t>(model + 0x10);
+        uint64_t phone = 0;
+        if (!env.call(vm, shared, kPhone, &contacts, 1, &phone, 1))
+            return no("the phone could not be read", Sent::failed);
+        if (static_cast<uint32_t>(phone) == 0)
+            return no("the player has no phone now", Sent::later);
+        for (const uint32_t person : kPeople) {
+            const uint64_t args[] = {contacts, person, static_cast<uint32_t>(phone)};
+            uint64_t known = 0;
+            if (!env.call(vm, shared, kKnown, args, 3, &known, 1))
+                return no("the contacts could not be read", Sent::failed);
+            if (static_cast<uint8_t>(known)) {
+                stand_in_[who_] = person;
+                break;
+            }
+        }
         return Sent::ok;
     }
     // The objects of a class; `link` is a field of theirs that points to another object, as it does in all that are in use.
@@ -552,7 +565,7 @@ private:
                 continue;
             if (load<uint32_t>(one) == kReminder)
                 r.mine = one;
-            else if (load<uint32_t>(one) == kThread[who])
+            else if (load<uint32_t>(one) == kThread)
                 r.games = one;
         }
         return r;
@@ -566,13 +579,13 @@ private:
         const uint64_t list = load<uint64_t>(told + 8);
         return list && !(list & 7) && env.readable(list, 0x18) && load<uint32_t>(list + 0x10) > 0;
     }
-    bool as_it_should_be(bool want, const bool (&wrote)[2], uint32_t text, bool again) const
+    bool as_it_should_be(bool want, bool wrote, uint32_t text, bool again) const
     {
         const std::vector<uint64_t> all = find_all(reminders_class_);
         for (const uint64_t set : all)
             for (int who = 0; who < 2; ++who) {
                 const Rows r = rows(set, who);
-                if (!r.list || (want && !r.mine && !wrote[who]))
+                if (!r.list || (want && !r.mine && !wrote))
                     continue;
                 if (want ? !r.mine || r.games || (again && !opens(r.mine)) || load<uint32_t>(r.mine + 0x14) != name_label ||
                                load<uint32_t>(r.mine + 0x18) != text || load<uint64_t>(r.mine + 0x30) != picture
@@ -599,7 +612,7 @@ private:
         return drop(vm, shared, n, kReminder, who) ? Pinned::no : no("a reminder could not be taken out", Pinned::failed);
     }
     // The game's own answer to an unread message (`read`: to one that was read), for the last one in his conversation.
-    bool as_unread(uint64_t vm, uint64_t shared, size_t n, int who, bool read)
+    bool as_unread(uint64_t vm, uint64_t shared, size_t n, bool read)
     {
         const uint64_t set = nth(n), model = set ? locate() : 0;
         if (!model || !unread_class_)
@@ -610,7 +623,7 @@ private:
                     return one;
             return 0;
         };
-        const uint64_t messages = in_map(load<uint64_t>(load<uint64_t>(model + 0x20) + 0x10), kThread[who], kThreadListType);
+        const uint64_t messages = in_map(load<uint64_t>(load<uint64_t>(model + 0x20) + 0x10), kThread, kThreadListType);
         if (!messages || !handler())
             return false;
         const uint32_t count = load<uint32_t>(messages + 0x10);
@@ -638,11 +651,11 @@ private:
         if (wrote && (!r.mine || try_again)) {
             bool asked = false;
             for (int i = 0; i < 3 && !r.games; ++i) { // the game counts unread ones: it may think it has made one
-                if (!as_unread(vm, shared, n, who, false))
+                if (!as_unread(vm, shared, n, false))
                     break;
                 asked = true;
                 look();
-                if (!r.games && (!as_unread(vm, shared, n, who, true) || !as_unread(vm, shared, n, who, true)))
+                if (!r.games && (!as_unread(vm, shared, n, true) || !as_unread(vm, shared, n, true)))
                     break;
             }
             look();
@@ -674,7 +687,7 @@ private:
                 if (!add[0] || !env.call(vm, shared, kAddReminder, add, 2 + kReminderCells, &ignored, 1))
                     return no("a reminder could not be added", Pinned::failed);
             }
-            if (asked && !as_unread(vm, shared, n, who, true))
+            if (asked && !as_unread(vm, shared, n, true))
                 why = "the game's own reminder stayed";
             look();
         }
@@ -682,7 +695,7 @@ private:
             std::memcpy(reinterpret_cast<void*>(r.mine + 0x14), &name_label, 4);
             std::memcpy(reinterpret_cast<void*>(r.mine + 0x18), &text, 4);
             std::memcpy(reinterpret_cast<void*>(r.mine + 0x30), &picture, 8);
-            if (r.games && !drop(vm, shared, n, kThread[who], who)) // one of him is enough
+            if (r.games && !drop(vm, shared, n, kThread, who)) // one of him is enough
                 return no("a reminder could not be taken out", Pinned::failed);
         }
         return Pinned::yes;
@@ -711,7 +724,7 @@ private:
             slot = std::make_unique<Message>();
             slot->hash = hash;
             slot->put<uint32_t>(0x08, hash);
-            slot->put<uint32_t>(0x0C, kThread[side(hash)]);
+            slot->put<uint32_t>(0x0C, kThread);
             slot->put<uint32_t>(0x10, old_label);
             slot->put<uint32_t>(0x28, kShortTyping);
             by_record_[reinterpret_cast<uint64_t>(slot->record)] = slot.get();
@@ -719,7 +732,7 @@ private:
         return *slot;
     }
 
-    // Script functions that are running now, the innermost first: {code, program, arguments, ...}, 0x38 bytes each.
+    // Script functions that are running now, the innermost first: {code, program, arguments, locals, ...}, 0x38 bytes each.
     template <class F>
     void frames(int depth, F&& f) const
     {
@@ -733,6 +746,22 @@ private:
             if (args < 0x10000 || (args & 7) || f(args))
                 return;
         }
+    }
+    // Who asks for the people: see participants(). A frame has the program of its function at 0x08.
+    bool asks_for_two() const
+    {
+        const uint64_t vm = env.vm();
+        const uint64_t frame = vm ? load<uint64_t>(vm + 0x48) : 0;
+        if (!frame || frame < load<uint64_t>(vm + 0x40))
+            return false;
+        const uint64_t program = load<uint64_t>(frame + 0x08), args = load<uint64_t>(frame + 0x10);
+        if (!env.readable(program, 0x14))
+            return false;
+        const uint32_t name = load<uint32_t>(program + 0x10);
+        if (name == kScreensProgram)
+            return true;
+        // In the story's part only what makes the reminders is to know of both.
+        return name == kGameModesProgram && !(args >= 0x10000 && !(args & 7) && is(load<uint64_t>(args), kUnreadType));
     }
     // The message of ours those functions were given: by its hash, by its record or by its place.
     Message* in_frames(int depth) const

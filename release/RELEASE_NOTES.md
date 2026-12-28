@@ -7,7 +7,7 @@
 ### What it does
 - Texts you about 1,061 places as you come close to them, on foot or at the wheel.
 - Knows ten kinds of places: product to sell, gang hideouts, drug labs, luxury watches, cars for Randy, collectible cards, magazines, underwater treasures, street art and WAiNK locations. Each has its own switch.
-- Draws a circle only for the places you choose. Codes of safes that hold cards are in the text.
+- Draws a circle only for the places you choose, up to five from one text. Codes of safes that hold cards are in the text.
 - Crosses off what you've taken and tells you what's left nearby.
 - Keeps quiet during missions, cutscenes and while you're wanted.
 - Sends a random place from anywhere on the map every 12 hours of game time, if you want it to.
@@ -17,6 +17,8 @@
 1. Install/update VISE (VODKA launcher: **Mods → VISE**).
 2. Close the game, extract `nearby-secrets-v1.0.0.zip` into the VODKA folder (next to `vodka.exe`).
 3. Start the game and look for `nearby secrets: 1.0.0: ready` in `vise.log`. Lookout's first text comes soon after your save loads.
+
+**Got the very first ZIP?** The files were replaced later on release day, December 28, under the same version. Extract the new ZIP over the old files. Each place in a text is now marked on its own, Jason and Lucia share one conversation, and what lies inside a hideout or a lab is left for you to find. Lookout introduces himself again. Your settings, finds and circles stay.
 
 Full guide: [README](https://github.com/utachiwana/gta6-nearby-secrets#readme) ([по-русски](https://github.com/utachiwana/gta6-nearby-secrets/blob/main/README.ru.md)). Problems: open an issue and attach the `nearby secrets` lines of `vise.log`.
 

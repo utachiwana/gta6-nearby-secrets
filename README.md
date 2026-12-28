@@ -53,7 +53,7 @@ With **Nearby Secrets** you just play, and the world speaks up when there's a re
 
 - **You find things on the way.** He texts when you're already close, on foot or at the wheel. No planned routes, no pausing to compare maps.
 - **You still get to search.** He gives you a circle with the spot somewhere off its middle. The map stays clean until you choose a place.
-- **It feels like part of the game.** He's a contact in the Messages app, with the game's own sound and notification, and he writes like someone who lives in this town.
+- **It feels like part of the game.** He's a contact in the Messages app, with the game's own sound and notification. Jason and Lucia share one conversation with him, and he writes like someone who lives in this town.
 - **There's money in it.** Besides collectibles he knows about product you can sell, gang hideouts, drug labs, luxury watches and the cars Randy wants.
 - **Safe codes come along.** If a card is locked in a safe, the code is in the text.
 - **He keeps up with you.** What you've taken is crossed off, and he tells you if something else is left in the same circle.
@@ -69,7 +69,7 @@ With **Nearby Secrets** you just play, and the world speaks up when there's a re
 </p>
 
 1. **The text.** It comes when you enter an area with something in it. He writes about the same area again after 12 hours of game time at the earliest, and only if you come back.
-2. **The circle.** Open the conversation and choose the place in the message. A circle appears on the map, named after what's in it, and a purple magnifying glass leads you there on the minimap. Choose the place again to remove it. To mark the last place without the phone, hold R3 and D-pad left briefly.
+2. **The circle.** Open the conversation and choose the place in the message. A circle appears on the map, named after what's in it, and a purple magnifying glass leads you there on the minimap. Choose the place again to remove it. When several things are close together he sends one text with up to five places under it, and each gets its circle only when you choose it. To mark the last place without the phone, hold R3 and D-pad left briefly. If the text came with several, each hold adds the closest one left.
 3. **The find.** A place is done when the thing is taken. He texts you, and the circle leaves the map. If you don't care for a place, cross it out in his menu.
 
 **Bored? He has something for you.** Every 12 hours of game time he also sends a random place you haven't found, anywhere on the map. Make that 6 hours or one, two or three days, or turn it off.
@@ -93,7 +93,7 @@ With **Nearby Secrets** you just play, and the world speaks up when there's a re
 | Street Art | 132 | street art, No Flusher tags, 1010 murals |
 | WAiNK Locations | 108 | landmarks and curiosities to scan with the WAiNK app |
 
-He doesn't write about what your map already shows, like shops you can rob. Collectibles can be set to "Rarely", which is one text in three minutes at most. Street art and WAiNK locations start with it.
+He doesn't write about what your map already shows, like shops you can rob. For a hideout or a lab you haven't found he only gives you the place. The product and watches inside are for you to find. Collectibles can be set to "Rarely", which is one text in three minutes at most. Street art and WAiNK locations start with it.
 
 <img src="assets/divider.svg" alt="" width="100%">
 
@@ -152,7 +152,7 @@ His conversation is kept in the save like any other. Without the mod the game dr
 - If the goods aren't laid out in a building right now, you get no tip. For the same reason random tips are rarely about product indoors.
 - The game doesn't say which watches and doubloons you already have. The mod knows the ones you take while it's running.
 - The list of what you found is shared by all your saves. "Start Over" in the settings clears it.
-- Each phone keeps his last 28 messages.
+- The conversation keeps his last 56 messages.
 - While the mod is installed, `VISE::_ADD_TEXT_MESSAGE` won't add messages for other mods.
 
 <img src="assets/divider.svg" alt="" width="100%">

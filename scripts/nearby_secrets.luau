@@ -102,8 +102,12 @@ type Thing = { model: string, x: number, y: number, z: number, set: number, seen
 type Place = { kind: string, id: string, x: number, y: number, z: number, group: any, area: any, things: { Thing },
 	key: number, code: string, base: any, loc: number, car: string, burnt: string, nodes: { number }, empty: number }
 type Area = { id: string, x: number, y: number, z: number, places: { Place }, inside: boolean, due: boolean }
--- A message of his: its number, on whose phone it is, its line, the areas it is about, the middle of its circle.
+-- A message of his: its number, its line, the areas it is about, the middle of its circle. The phone shows one place in a
+-- message, so a text about several areas is followed by messages with nothing but a place: their line is PLACE.
 type Message = { hash: number, line: string, areas: { string }, x: number, y: number, z: number }
+
+local PLACE = "place"
+local NUMBERS = 0x57F00000 -- his messages in the game: this and a serial number. The first build had others, one conversation for each character
 
 local function log(text: string)
 	vise.log("nearby secrets: " .. text)
@@ -161,11 +165,19 @@ for kind, id, x, y, z, rest in string.gmatch(PLACES.data, "([%a@])(....)(%S+) (%
 	end
 end
 
--- Goods in a place of a gang belong to it: once it is on the map, so are they.
+-- Goods and watches in a place of a gang or in a lab belong to it: what lies there is for the player to see, see covered().
+-- Only these are gone through for each: VISE stops a script after 120,000 steps in one go, loading included.
+local bases: { Place } = {}
 for _, p in places do
-	if p.kind == "t" or p.kind == "o" then
-		for _, q in places do
-			if (q.kind == "g" or q.kind == "l") and math.sqrt((p.x - q.x) ^ 2 + (p.y - q.y) ^ 2) < 60 then
+	if p.kind == "g" or p.kind == "l" then
+		table.insert(bases, p)
+	end
+end
+for _, p in places do
+	local reach = if p.kind == "t" or p.kind == "o" then 60 elseif p.kind == "w" then 30 else 0 -- a watch can also lie next door
+	if reach > 0 then
+		for _, q in bases do
+			if math.sqrt((p.x - q.x) ^ 2 + (p.y - q.y) ^ 2) < reach then
 				p.base = q
 			end
 		end
@@ -183,7 +195,7 @@ local EDITION = 3 -- of what is kept: with another number everything but the set
 local random_from = 0 -- when the last random tip came, in seconds of the game's clock; 0: count from now
 local KEPT = 150 -- messages: more than several saves hold
 local serial = 0
-local greeted = "" -- on whose phones he has introduced himself: j, l
+local greeted = false -- he has introduced himself
 local sees = false -- the game has told us once that a thing lies there: its silence means something
 do
 	local function ids(key: string, into: { [string]: boolean }, known: { [string]: any })
@@ -217,12 +229,6 @@ do
 	if type(on) == "table" then
 		for _, g in GROUPS do
 			local level = (on :: any)[g.id]
-			if level == nil and (g.id == "cards" or g.id == "magazines" or g.id == "sunken") then
-				level = (on :: any).finds -- before 1.0.0 they were one
-			end
-			if type(level) == "boolean" then -- as early builds kept it
-				level = if level then "on" else "off"
-			end
 			if table.find(g.levels, level) ~= nil then
 				g.level = level
 			end
@@ -239,8 +245,7 @@ do
 	end
 	local number = vise.storage.get("serial")
 	serial = if type(number) == "number" then number else 0
-	local greetings = vise.storage.get("greeted")
-	greeted = if type(greetings) == "string" then greetings else ""
+	greeted = vise.storage.get("greeted") == "yes"
 	sees = vise.storage.get("sees") == true
 	local texts = vise.storage.get("messages")
 	if type(texts) == "string" then
@@ -249,8 +254,10 @@ do
 			for id in string.gmatch(if about == "-" then "" else about, "....") do
 				table.insert(m.areas, id)
 			end
-			table.insert(messages, m)
-			by_hash[m.hash] = m
+			if m.hash > NUMBERS then
+				table.insert(messages, m)
+				by_hash[m.hash] = m
+			end
 		end
 	end
 end
@@ -282,9 +289,10 @@ local function keep_messages()
 	keep("serial", serial)
 end
 
+local covered: (p: Place) -> boolean -- nothing is said of it: it is in a place that speaks for itself
 local function unfinished(a: Area): boolean
 	for _, p in a.places do
-		if not found[p.id] then
+		if not found[p.id] and not covered(p) then
 			return true
 		end
 	end
@@ -293,7 +301,7 @@ end
 local function open_places(a: Area): { Place } -- what he may write about here
 	local out = {}
 	for _, p in a.places do
-		if p.group.level ~= "off" and not found[p.id] then
+		if p.group.level ~= "off" and not found[p.id] and not covered(p) then
 			table.insert(out, p)
 		end
 	end
@@ -381,11 +389,9 @@ local function text_of(line: string): string
 		return words.old
 	end
 	if code ~= "" then
-		text = string.format(if string.find(text, "%s", 1, true) then text else text .. words.code, code)
+		text = string.format(text, code)
 	end
-	if more == "+" then -- from before 1.0.0
-		return text .. words.more
-	elseif more == "+" .. string.sub(kind :: string, -1) then
+	if more == "+" .. string.sub(kind :: string, -1) then
 		return text .. words.again
 	elseif more ~= "" then
 		local names = {}
@@ -398,16 +404,27 @@ local function text_of(line: string): string
 end
 -- What is still to be found in these areas, for the map and for the place in a message.
 local function name_of(list: { Area }): string
+	local here: { [string]: boolean } = {}
+	for _, a in list do
+		for _, p in open_places(a) do
+			here[p.kind] = true
+		end
+	end
+	if next(here) == nil then -- all that is left is of kinds that have been switched off since
+		for _, a in list do
+			for _, p in a.places do
+				if not found[p.id] and not covered(p) then
+					here[p.kind] = true
+				end
+			end
+		end
+	end
 	local names = {}
 	for i = 1, #FIRST do
 		local kind = string.sub(FIRST, i, i)
-		for _, a in list do
-			for _, p in a.places do
-				local name = words.kinds[kind]
-				if p.kind == kind and not found[p.id] and #names < 2 and table.find(names, name) == nil then
-					table.insert(names, name)
-				end
-			end
+		local name = words.kinds[kind]
+		if here[kind] and #names < 2 and table.find(names, name) == nil then
+			table.insert(names, name)
 		end
 	end
 	return table.concat(names, ", ")
@@ -459,16 +476,19 @@ local px, py, pz = 0, 0, 0 -- where the player is
 local function is_welcome(m: Message): boolean
 	return string.find(m.line, "^welcome") ~= nil
 end
+local function words_of(m: Message): number -- 0: no words, only the place
+	return if m.line == PLACE and has_place(m) then 0 else label(text_of(m.line))
+end
 local function definition(m: Message): string
 	if is_welcome(m) then -- the "place" under it opens his menu. The phone wants one on the map, so it is the player's own
 		local open = label(words.card_menu)
 		return string.format("%d %d %d %d %.2f %.2f %.2f 0", m.hash, label(text_of(m.line)), open, open, if px == 0 then 1 else px, py, pz)
 	end
 	if not has_place(m) then
-		return string.format("%d %d", m.hash, label(text_of(m.line)))
+		return string.format("%d %d", m.hash, words_of(m))
 	end
 	local card, card_on = cards(m)
-	return string.format("%d %d %d %d %.2f %.2f %.2f %d", m.hash, label(text_of(m.line)), card, card_on, m.x, m.y, m.z, if is_marked(m) then 1 else 0)
+	return string.format("%d %d %d %d %.2f %.2f %.2f %d", m.hash, words_of(m), card, card_on, m.x, m.y, m.z, if is_marked(m) then 1 else 0)
 end
 local function define_all()
 	emit("words", string.format("%d %d %s", label(words.name), label(words.old), picture))
@@ -495,16 +515,13 @@ local function tell_marks() -- so that the phone shows which places are on the m
 end
 
 local function new_hash(): number
-	local ok, who = pcall(call, N.get_player_character_hash, "i32->u32", 0)
-	serial = serial % 0x7FFFF + 1
-	return 0x57E00000 + (if ok and who == vise.joaat("player_lucia") then 0x80000 else 0) + serial
+	serial = serial % 0xFFFFF + 1
+	return NUMBERS + serial
 end
-local function write(line: string, about: { Area })
+local function write(line: string, a: Area?)
 	local m: Message = { hash = 0, line = line, areas = {}, x = 0, y = 0, z = 0 }
-	for i, a in about do
-		if i == 1 then
-			m.x, m.y, m.z = a.x, a.y, a.z
-		end
+	if a ~= nil then
+		m.x, m.y, m.z = a.x, a.y, a.z
 		table.insert(m.areas, a.id)
 	end
 	table.insert(waiting, { m = m, since = clock(), again = 0 })
@@ -530,9 +547,6 @@ local function shake()
 end
 
 local cannot_send = false
-local function side_of(m: Message): string
-	return if bit32.band(m.hash, 0x80000) ~= 0 then "l" else "j"
-end
 local function send_next(now: number)
 	local w = waiting[1]
 	if w == nil or plugin == nil or now < w.again then
@@ -543,7 +557,7 @@ local function send_next(now: number)
 		w.m.hash = new_hash()
 		emit("define", definition(w.m))
 	end
-	emit("send", tostring(w.m.hash))
+	emit("send", string.format("%d %d", w.m.hash, if w.m.line == PLACE then 1 else 0)) -- one sound for all of a tip
 end
 V.events.on("nearby-secrets:sent", function(answer: any)
 	local hash, how = string.match(tostring(answer), "^(%d+) (%a+)$")
@@ -558,18 +572,24 @@ V.events.on("nearby-secrets:sent", function(answer: any)
 		tend_at = 0 -- the game has made a reminder of its own of it
 		keep_messages()
 		if string.find(w.m.line, "^welcome") then
-			greeted ..= side_of(w.m)
-			keep("greeted", greeted)
+			greeted = true
+			keep("greeted", "yes")
 		end
-		shake()
-		second_pulse = clock() + 0.28
+		if waiting[1] ~= nil then
+			waiting[1].again = clock() + 0.2 -- each takes the game a moment
+		end
+		if w.m.line ~= PLACE then
+			shake()
+			second_pulse = clock() + 0.28
+		end
 	elseif how == "twice" then
 		w.m.hash = 0 -- the save has this number already: the next one
 	elseif how == "failed" or clock() - w.since > 60 then
-		table.remove(waiting, 1)
-		for _, id in w.m.areas do
-			told[id] = nil -- he may try again when the player comes back
-		end
+		repeat -- and the places that came with it
+			for _, id in (table.remove(waiting, 1) :: any).m.areas do
+				told[id] = nil -- he may try again when the player comes back
+			end
+		until waiting[1] == nil or waiting[1].m.line ~= PLACE
 		log("a message was dropped: " .. how)
 		if how == "failed" and not cannot_send then
 			cannot_send = true
@@ -723,16 +743,23 @@ local function state_of(p: Place): string -- of a gang's place or a lab
 	end
 	return state
 end
+-- A hideout or a lab the player still has to find is all he is told of, not what lies in it; and one that is on the map
+-- needs no tip. With hideouts switched off he speaks of the goods as of any others.
+function covered(p: Place): boolean
+	if p.base == nil then
+		return false
+	elseif found[p.base.id] then
+		return true
+	end
+	local state = state_of(p.base)
+	return state ~= "not in the game's list" and (state ~= "open" or p.base.group.level ~= "off")
+end
 -- Shops to rob are on the map anyway, and so is what lies in them.
 local ROBBED: { [number]: boolean } = {}
 for _, name in { "bank", "loan", "pawn", "jewelry" } do
 	ROBBED[vise.joaat(name)] = true
 end
 local function is_open_to_player(p: Place): boolean
-	local base = if p.base ~= nil then state_of(p.base) else ""
-	if base == "known" or base == "destroyed" or base == "not open yet" then
-		return false
-	end
 	local loc = location_at(p, 30)
 	if loc == 0 then
 		return true
@@ -905,9 +932,9 @@ end
 local last: { Area } = {} -- what the last tip was about
 for i = #messages, 1, -1 do -- also after a restart
 	for _, id in messages[i].areas do
-		table.insert(last, area_by_id[id])
+		table.insert(last, 1, area_by_id[id] :: any)
 	end
-	if #last > 0 then
+	if #last > 0 and messages[i].line ~= PLACE then
 		break
 	end
 end
@@ -930,16 +957,22 @@ local function mark(about: { Area }): boolean
 	end
 	return n > 0
 end
-local function can_mark(): boolean
+local function next_to_mark(): Area? -- of the last tip: the closest one that is not on the map yet
+	local best: Area?, d = nil, math.huge
 	for _, a in last do
-		if #open_places(a) > 0 and not marks[a.id] then
-			return true
+		local off = math.sqrt((a.x - px) ^ 2 + (a.y - py) ^ 2)
+		if off < d and #open_places(a) > 0 and not marks[a.id] then
+			best, d = a, off
 		end
 	end
-	return false
+	return best
+end
+local function can_mark(): boolean
+	return next_to_mark() ~= nil
 end
 local function mark_last(): boolean
-	return can_mark() and mark(last)
+	local a = next_to_mark()
+	return a ~= nil and mark({ a })
 end
 local function unmark(ids: { string })
 	for _, id in ids do
@@ -1024,8 +1057,8 @@ local function check_marks()
 	if #done > 0 then
 		unmark(done)
 	end
-	for _, id in done do
-		define_about(area_by_id[id])
+	if plugin ~= nil then
+		define_all() -- the game says what it knows of a place only now
 	end
 	rename_circles()
 end
@@ -1045,12 +1078,12 @@ local function mark_found(p: Place, how: string)
 	end
 	if left > 0 then
 		-- One more, two more, several more. The place comes along: it is still on the map.
-		write("found_here" .. math.min(left, 3), { a })
+		write("found_here" .. math.min(left, 3), a)
 		rename_circles()
 		return
 	end
 	unmark({ a.id })
-	write(line_for(if how == "found" then FOUND[p.kind] or how else how), {})
+	write(line_for(if how == "found" then FOUND[p.kind] or how else how))
 	define_about(a)
 end
 
@@ -1083,7 +1116,7 @@ local function start_over() -- as on the first day: nothing found, no conversati
 	for _, t in { found, told, messages, by_hash, waiting } :: { any } do
 		table.clear(t)
 	end
-	last, last_at, random_from, greeted = {}, -math.huge, 0, ""
+	last, last_at, random_from, greeted = {}, -math.huge, 0, false
 	keep_ids("found", found)
 	keep_messages()
 	for _, key in { "told", "greeted" } do
@@ -1106,9 +1139,9 @@ local function tip(line: string, about: { Area }, clock_now: number, now: number
 	end
 	keep_told(clock_now)
 	last, last_at = about, now
-	write(line, about)
 	local names = {}
-	for _, a in about do
+	for i, a in about do
+		write(if i == 1 then line else PLACE, a)
 		table.insert(names, a.id)
 	end
 	log(string.format("tip %s about %s, %.0f km/h", line, table.concat(names, " "), pace * 3.6))
@@ -1159,36 +1192,32 @@ end
 local function speak(now: number)
 	local clock_now = game_seconds()
 	local rare = now - rare_at < CONFIG.less_often
-	local about: { { a: Area, first: number } }, all = {}, {} :: { Place }
-	-- The areas the player has entered, and then those next to them, so that one message covers a crowded block.
+	local about: { { a: Area, first: number, off: number, list: { Place } } } = {}
+	-- The areas the player has entered, and then those next to them, so that one text covers a crowded block.
 	for round = 1, 2 do
 		for _, a in areas do
-			local here = if round == 1 then a.due else #all > 0 and not a.inside and near(a, RADIUS + CONFIG.neighbours)
+			local here = if round == 1 then a.due else #about > 0 and not a.inside and near(a, RADIUS + CONFIG.neighbours)
 			if here and not told_lately(a, clock_now) then
-				local first = math.huge
-				for _, p in news(a, rare) do
-					table.insert(all, p)
+				local first, list = math.huge, news(a, rare)
+				for _, p in list do
 					first = math.min(first, string.find(FIRST, p.kind, 1, true) :: number)
 				end
-				if first < math.huge then
-					table.insert(about, { a = a, first = first })
+				if #list > 0 then
+					table.insert(about, { a = a, first = first, off = math.sqrt((a.x - px) ^ 2 + (a.y - py) ^ 2), list = list })
 				end
 			end
 		end
 	end
-	if #all == 0 then -- nothing there now; looked at again while he is inside
+	if #about == 0 then -- nothing there now; looked at again while he is inside
 		return
 	end
-	local best = 1
-	for i, one in about do
-		if one.first < about[best].first then
-			best = i
-		end
-	end
-	table.insert(about, 1, table.remove(about, best) :: any) -- the place of the message is that of its words
-	local list = {}
-	for _, one in about do
-		table.insert(list, one.a)
+	table.sort(about, function(one, other) -- the place under the text is that of its words
+		return if one.first ~= other.first then one.first < other.first else one.off < other.off
+	end)
+	local list, all = {}, {} :: { Place }
+	for i = 1, math.min(#about, CONFIG.most) do -- what is left over gets a text of its own
+		table.insert(list, about[i].a)
+		table.move(about[i].list, 1, #about[i].list, #all + 1, all)
 	end
 	if group_of[string.sub(FIRST, about[1].first, about[1].first)].level == "less" then
 		rare_at = now
@@ -1212,20 +1241,20 @@ local random_rest = 0 -- not before: nothing was found a moment ago
 local function speak_at_random(now: number)
 	local clock_now = game_seconds()
 	local by_group: { { Area } } = {}
-	for _, g in GROUPS do
-		local list = {}
-		for _, a in areas do
-			if not marks[a.id] and not told_lately(a, clock_now) and math.sqrt((a.x - px) ^ 2 + (a.y - py) ^ 2) > NOT_NEAR then
-				for _, p in open_places(a) do
-					if p.group == g then
-						table.insert(list, a)
-						break
-					end
+	local list_of: { [any]: { Area } } = {}
+	for _, a in areas do -- once for all groups: once for each comes close to VISE's limit of steps
+		if not marks[a.id] and not told_lately(a, clock_now) and math.sqrt((a.x - px) ^ 2 + (a.y - py) ^ 2) > NOT_NEAR then
+			for _, p in open_places(a) do
+				local list = list_of[p.group]
+				if list == nil then
+					list = {}
+					list_of[p.group] = list
+					table.insert(by_group, list)
+				end
+				if list[#list] ~= a then
+					table.insert(list, a)
 				end
 			end
-		end
-		if #list > 0 then
-			table.insert(by_group, list)
 		end
 	end
 	while #by_group > 0 do
@@ -1244,12 +1273,23 @@ local function speak_at_random(now: number)
 	log_once("no random tip: nothing he is sure about")
 end
 
-local function greet(now: number) -- once on each phone. It also shows that he can write at all
+-- The conversation is one, on both phones. The plugin has to know who holds the phone now.
+local JASON, LUCIA = vise.joaat("player_jason"), vise.joaat("player_lucia")
+local played: number? = nil -- as the plugin has been told
+local function look_who_plays()
 	local ok, who = pcall(call, N.get_player_character_hash, "i32->u32", 0)
-	local side = if not ok then nil elseif who == vise.joaat("player_lucia") then "l" elseif who == vise.joaat("player_jason") then "j" else nil
-	if side ~= nil and tended and not cannot_send and #waiting == 0 and not string.find(greeted, side, 1, true) and player_is_free() then
+	if plugin ~= nil and ok and who ~= played and (who == JASON or who == LUCIA) then
+		if played ~= nil then
+			tend_at = 0 -- the other one knows other people, and has reminders of their own
+		end
+		played = who
+		emit("who", if who == LUCIA then "1" else "0")
+	end
+end
+local function greet(now: number) -- once. It also shows that he can write at all
+	if played ~= nil and tended and not cannot_send and #waiting == 0 and not greeted and player_is_free() then
 		last_at = now
-		write("welcome1", {})
+		write("welcome1")
 	end
 end
 
@@ -1740,6 +1780,7 @@ local function tick(dt: number)
 	look_wait += dt
 	if look_wait >= STEP then
 		look_wait = 0
+		look_who_plays()
 		tend(now)
 		look_around(now)
 	end

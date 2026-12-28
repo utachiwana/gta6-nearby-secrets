@@ -7,7 +7,8 @@ return {
 	hold = 0.35, -- seconds
 	hold_long = 1.2,
 
-	neighbours = 60, -- metres: circles this close to you go into the same message
+	neighbours = 60, -- metres: places whose circles are this close to you come with the same text
+	most = 5, -- places with one text. Each can be marked on its own
 	gap = 12, -- seconds between two messages, so that one can be read before the next
 	less_often = 180, -- seconds between two messages about what is set to "Less Often"
 }

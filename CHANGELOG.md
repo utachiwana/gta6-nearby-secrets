@@ -13,3 +13,13 @@ First public release.
 - Random tips from anywhere on the map, every 6 hours to every 3 days of game time, or off.
 - His own menu in the game, for the gamepad. It opens from his first text, by a call or with the buttons.
 - English and Russian.
+
+### Replaced on release day, December 28, 2026
+
+The files of 1.0.0 were replaced a few hours after they came out. Compared with the first ones:
+
+- A text about several places comes with a place for each of them, five at most. Each is put on the map on its own. Before, choosing the one place drew all the circles.
+- Product and watches inside a gang hideout or a lab are no longer named, neither in texts nor on the map. When the place is on the map already, there is no text and no circle for them.
+- Jason and Lucia share one conversation: he introduces himself once, and the same places are chosen on both phones.
+- Holding R3 and D-pad left briefly marks one place, the closest of the last text.
+- The conversations of the first build leave the save when it is loaded, and he introduces himself again. Settings, finds and circles stay.

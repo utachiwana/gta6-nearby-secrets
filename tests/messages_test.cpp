@@ -21,12 +21,15 @@ struct World {
     std::vector<uint32_t> deleted, sent;
     uint64_t reminders = 0; // the live set
     uint64_t handler = 0;   // what makes a reminder of an unread message
-    int unread[2]{};        // how many it counts
+    int unread = 0;         // how many it counts
     int made = 0, asked = 0, away = 0;
     bool move = false;      // each call moves the set
     bool mute = false, deaf = false; // the handler makes no reminder, or one that opens nothing
     std::vector<std::pair<uint32_t, bool>> chosen;
     uint64_t live = 0;
+    uint64_t asker = 0; // the program whose function runs; 0: the script library
+    bool notified = false;
+    alignas(16) uint8_t screens[0x40]{};
     bool finish = true;
 } w;
 
@@ -37,7 +40,7 @@ void put(uint64_t a, T v) { std::memcpy(reinterpret_cast<void*>(a), &v, sizeof v
 bool readable(uint64_t a, size_t n)
 {
     const auto in = [&](const auto& x) { return a >= at(&x) && a + n <= at(&x) + sizeof x; };
-    return in(w.heap) || in(w.types) || in(w.modes_types) || in(w.modes) || in(w.shared) || in(w.story) || in(w.imports) || in(w.vm) || in(w.stack);
+    return in(w.screens) || in(w.heap) || in(w.types) || in(w.modes_types) || in(w.modes) || in(w.shared) || in(w.story) || in(w.imports) || in(w.vm) || in(w.stack);
 }
 uint64_t type_of(uint64_t hash)
 {
@@ -65,10 +68,10 @@ uint64_t make_model(int32_t length) // what the game has after loading a save
     put(model + 0x18, owner);
     const uint64_t lists = make(kListsType, 0x18), map = make(kListsType, 0x28), entries = make(kListsType, 0x28 + 24 * 5);
     put(model + 0x20, lists), put(lists + 0x10, map), put(map + 0x10, entries), put(map + 0x18, 5u);
-    for (int i = 0; i < 2; ++i) { // the conversations: their lists of messages
+    for (int i = 0; i < 2; ++i) { // the conversations, his is the second: their lists of messages
         const uint64_t list = make(kThreadListType, 0x20);
         put(list + 8, make(kListsType, 0x28 + 4 * 64));
-        put(entries + 0x28 + 24 * (2 * i + 1) + 8, kThread[i]), put(entries + 0x28 + 24 * (2 * i + 1) + 16, list);
+        put(entries + 0x28 + 24 * (2 * i + 1) + 8, i ? kThread : 12345u), put(entries + 0x28 + 24 * (2 * i + 1) + 16, list);
     }
     const uint64_t array = make(kListsType, 0x28 + 8 * static_cast<size_t>(length));
     put(array + 8, static_cast<uint32_t>(length));
@@ -85,6 +88,7 @@ void enter(int depth, std::initializer_list<uint64_t> args)
 {
     std::fill_n(w.stack[depth], 16, 0);
     std::copy(args.begin(), args.end(), w.stack[depth]);
+    put(at(w.calls) + 0x38 * depth + 0x08, w.asker ? w.asker : at(w.shared));
     put(at(w.calls) + 0x38 * depth + 0x10, at(w.stack[depth]));
     put(at(w.vm) + 0x48, at(w.calls) + 0x38 * depth);
 }
@@ -100,16 +104,16 @@ uint64_t data(uint32_t hash)
     return result[0];
 }
 
-uint64_t thread_list(int who)
+uint64_t thread_list()
 {
-    return load<uint64_t>(load<uint64_t>(load<uint64_t>(load<uint64_t>(w.live + 0x20) + 0x10) + 0x10) + 0x28 + 24 * (2 * who + 1) + 16);
+    return load<uint64_t>(load<uint64_t>(load<uint64_t>(load<uint64_t>(w.live + 0x20) + 0x10) + 0x10) + 0x28 + 24 * 3 + 16);
 }
-void keep_thread(int who) // as the save has it
+void keep_thread() // as the save has it
 {
     uint32_t n = 0;
-    for (; n < kRun && load<uint32_t>(slot(w.live, w.slots + who * kRun + n)); ++n)
-        put(load<uint64_t>(thread_list(who) + 8) + 0x28 + 4 * n, load<uint32_t>(slot(w.live, w.slots + who * kRun + n)));
-    put(thread_list(who) + 0x10, n);
+    for (; n < kRun && load<uint32_t>(slot(w.live, w.slots + n)); ++n)
+        put(load<uint64_t>(thread_list() + 8) + 0x28 + 4 * n, load<uint32_t>(slot(w.live, w.slots + n)));
+    put(thread_list() + 0x10, n);
 }
 uint64_t make_told(uint32_t count)
 {
@@ -126,7 +130,7 @@ uint64_t make_reminders()
         put(list + 8, make(kListsType, 0x28 + 80 * 8));
         put(entries + 0x28 + 24 * i + 8, kPlayer[i]), put(entries + 0x28 + 24 * i + 16, list);
     }
-    w.handler = make(kUnreadType, 0x40), w.unread[0] = w.unread[1] = 0;
+    w.handler = make(kUnreadType, 0x40), w.unread = 0;
     put(w.handler + 0x18, set);
     return set;
 }
@@ -169,7 +173,6 @@ bool call(uint64_t vm, uint64_t program, uint32_t offset, const uint64_t* a, uin
     assert(vm == at(w.vm) && program == (modes ? at(w.modes) : at(w.shared)));
     if (!w.finish)
         return false;
-    const auto run = [&](uint32_t hash) { return w.slots + Messages::side(hash) * kRun; };
     if (offset == kPhone) {
         assert(n == 1 && load<uint64_t>(w.live + 0x10) == a[0]);
         *result = 77;
@@ -180,13 +183,13 @@ bool call(uint64_t vm, uint64_t program, uint32_t offset, const uint64_t* a, uin
         assert(n == 2 && a[0] == w.live);
         const uint32_t hash = static_cast<uint32_t>(a[1]);
         int at_slot = 0;
-        while (load<uint32_t>(slot(w.live, run(hash) + at_slot)) != hash)
+        while (load<uint32_t>(slot(w.live, w.slots + at_slot)) != hash)
             assert(++at_slot < kRun);
         for (int i = at_slot; i + 1 < kRun; ++i)
-            put(slot(w.live, run(hash) + i), load<uint64_t>(slot(w.live, run(hash) + i + 1)));
-        put(slot(w.live, run(hash) + kRun - 1), uint64_t{0});
+            put(slot(w.live, w.slots + i), load<uint64_t>(slot(w.live, w.slots + i + 1)));
+        put(slot(w.live, w.slots + kRun - 1), uint64_t{0});
         w.deleted.push_back(hash);
-        keep_thread(Messages::side(hash));
+        keep_thread();
         *result = 1;
     } else if (offset == kSend) {
         assert(n == 4 && a[0] == w.live);
@@ -194,7 +197,8 @@ bool call(uint64_t vm, uint64_t program, uint32_t offset, const uint64_t* a, uin
         uint8_t request[24];
         std::memcpy(request, a + 1, 24);
         assert(load<uint32_t>(at(request) + 4) == 0x00100000 && load<uint32_t>(at(request) + 8) == 4096);
-        assert(request[12] == 0 && request[13] == 1 && request[14] == 0 && load<uint32_t>(at(request) + 16) == 0);
+        assert(request[12] == 0 && request[13] <= 1 && request[14] == 0 && load<uint32_t>(at(request) + 16) == 0);
+        w.notified = request[13];
         // The game's function asks for the message and its conversation, as it does here.
         enter(1, {a[0], a[1], a[2], a[3]});
         const uint64_t record = data(hash);
@@ -204,6 +208,9 @@ bool call(uint64_t vm, uint64_t program, uint32_t offset, const uint64_t* a, uin
         uint64_t args[] = {thread, at(&found)};
         auto c = ctx(args, r, 2);
         assert(m->thread_data(&c, w.slots) && found == 1);
+        uint64_t p[4]{};
+        auto who = ctx(args, p, 1);
+        assert(m->participants(&who) && static_cast<uint32_t>(p[1]) == 3); // on both phones
         const int32_t first = load<int32_t>(r[0] + 0x18);
         int i = 0;
         while (load<uint32_t>(slot(w.live, first + i)))
@@ -211,7 +218,7 @@ bool call(uint64_t vm, uint64_t program, uint32_t offset, const uint64_t* a, uin
         assert(i < load<int32_t>(r[0] + 0x1C));
         put(slot(w.live, first + i), hash | uint64_t{0x00101010} << 32);
         w.sent.push_back(hash);
-        keep_thread(Messages::side(hash));
+        keep_thread();
         enter(0, {});
         *result = hash;
     } else if (offset == kMakeReminder) {
@@ -242,14 +249,22 @@ bool call(uint64_t vm, uint64_t program, uint32_t offset, const uint64_t* a, uin
         assert(n == 2 && a[0] == w.handler);
         const uint32_t hash = load<uint32_t>(a[1] + 8);
         assert(Messages::ours(hash) && data(hash));
-        int& count = w.unread[Messages::side(hash)];
+        int& count = w.unread;
         ++w.asked;
         if (offset == kIsUnread && count++ == 0) {
-            const uint64_t row[10] = {kThread[Messages::side(hash)], w.deaf ? make_told(0) : make_told(2), kMessagesApp | 55ull << 32, 0, 1, 2, 66, 77};
-            if (!w.mute)
-                add_reminder(w.reminders, Messages::side(hash), row);
+            const uint64_t row[10] = {kThread, w.deaf ? make_told(0) : make_told(2), kMessagesApp | 55ull << 32, 0, 1, 2, 66, 77};
+            // It goes through the people of the conversation, and each character has a list.
+            uint64_t p[4]{}, of[] = {kThread};
+            auto who = ctx(of, p, 1);
+            w.asker = at(w.modes);
+            enter(1, {a[0], a[1]});
+            assert(m->participants(&who) && static_cast<uint32_t>(p[1]) == 3);
+            w.asker = 0;
+            enter(0, {});
+            for (int i = 0; i < 2 && !w.mute; ++i)
+                add_reminder(w.reminders, i, row);
         } else if (offset == kWasRead && count > 0 && --count == 0)
-            drop_reminder(w.reminders, kThread[Messages::side(hash)], kMessagesApp, 0);
+            drop_reminder(w.reminders, kThread, kMessagesApp, 0);
         move_reminders();
     } else
         assert(false);
@@ -300,7 +315,7 @@ void start(Messages& messages)
     messages.set_words(900, 901, 0xABCDEF0123ull);
 }
 
-constexpr uint32_t J = kPrefix | 5, L = kPrefix | 1u << 19 | 6; // on Jason's phone, on Lucia's
+constexpr uint32_t J = kPrefix | 5, L = kPrefix | 1u << 19 | 6;
 
 void test_answers()
 {
@@ -308,13 +323,14 @@ void test_answers()
     start(x);
     x.define(J, 10, true, 11, 12, 1.5f, -2.5f, 3.0f, false);
     const uint64_t r = data(J);
-    assert(r && load<uint32_t>(r + 8) == J && load<uint32_t>(r + 0xC) == kThread[0] && load<uint32_t>(r + 0x10) == 10);
+    assert(r && load<uint32_t>(r + 8) == J && load<uint32_t>(r + 0xC) == kThread && load<uint32_t>(r + 0x10) == 10);
     assert(load<uint32_t>(r + 0x14) == joaat("randy") && (load<uint32_t>(r + 0x28) & 0xFFE00000u) == kPlaceCard);
     assert((load<uint32_t>(r + 0x28) & (8u | 16u | 256u | 4096u)) == 0); // no answers, no caption, card shown, plain words
     assert(!data(0x12345678) && !data(kPrefix)); // the game's messages are the game's
+    assert(!data(0x57E0000D) && !data(0x57E80011)); // the first build: the game is to drop them
     const uint64_t lost = data(L); // from a save, unknown now: words, no place
     assert(lost && load<uint32_t>(lost + 0x10) == 900 && !(load<uint32_t>(lost + 0x28) & kPlaceCard));
-    assert(load<uint32_t>(lost + 0xC) == kThread[1]);
+    assert(load<uint32_t>(lost + 0xC) == kThread);
     x.set_words(950, 901, 0xABCDEF0123ull); // his words came after the save was read
     assert(load<uint32_t>(data(L) + 0x10) == 950);
     x.set_words(900, 901, 0xABCDEF0123ull);
@@ -326,16 +342,28 @@ void test_answers()
     assert(x.places(&c) && (res[1] & 0xFFFFFFFF) == 0);
     a[0] = 5;
     assert(!x.places(&c) && !x.cards(&c));
+    a[0] = kThread;
+    assert(x.thread_data(&c, 100) && load<uint64_t>(res[0]) == 0xABCDEF0123ull && load<uint32_t>(res[0] + 0xC) == 901);
+    assert(load<int32_t>(res[0] + 0x18) == 100 && load<int32_t>(res[0] + 0x1C) == kRun);
+    enter(0, {123});
+    assert(x.participants(&c) && res[1] == (3 | uint64_t{4} << 32) && load<uint32_t>(res[0]) == kPlayer[0]); // the library
+    assert(load<uint32_t>(res[0] + 4) == kPlayer[1] && load<uint32_t>(res[0] + 8) == joaat("randy"));
     for (int who = 0; who < 2; ++who) {
-        a[0] = kThread[who];
-        assert(x.participants(&c) && res[1] == (2 | uint64_t{4} << 32) && load<uint32_t>(res[0]) == kPlayer[who]);
-        assert(load<uint32_t>(res[0] + 4) != kPlayer[0] && load<uint32_t>(res[0] + 4) != kPlayer[1]);
-        assert(x.thread_data(&c, 100) && load<uint64_t>(res[0]) == 0xABCDEF0123ull && load<uint32_t>(res[0] + 0xC) == 901);
-        assert(load<int32_t>(res[0] + 0x18) == 100 + who * kRun && load<int32_t>(res[0] + 0x1C) == kRun);
+        x.set_player(who);
+        for (const uint32_t program : {kScreensProgram, kGameModesProgram}) { // the screens; the partner's part of the story
+            put(at(w.screens) + 0x10, program);
+            w.asker = at(w.screens);
+            enter(0, {123});
+            assert(x.participants(&c) && res[1] == (2 | uint64_t{4} << 32));
+            assert(load<uint32_t>(res[0]) == joaat("randy") && load<uint32_t>(res[0] + 4) == kPlayer[who]);
+        }
     }
+    x.set_player(0);
+    w.asker = 0;
+    enter(0, {});
     a[0] = 123;
     assert(!x.participants(&c) && !x.thread_data(&c, 100));
-    assert(Messages::slots(100) == 100 + 2 * kRun && Messages::slots(0) == 0 && Messages::version(7) != 7);
+    assert(Messages::slots(100) == 100 + kRun && Messages::slots(0) == 0 && Messages::version(7) != 7);
 }
 
 void test_choosing()
@@ -410,7 +438,7 @@ void test_name()
     enter(1, {1, record, 0});
     enter(2, {4, joaat("randy")});
     assert(x.person_name(&c) && res[0] == 901 && x.person_picture(&c) && res[0] == 0xABCDEF0123ull);
-    enter(1, {1, 2, J | uint64_t{kThread[0]} << 32}); // by its hash, as the notification has it
+    enter(1, {1, 2, J | uint64_t{kThread} << 32}); // by its hash, as the notification has it
     enter(2, {4, joaat("randy")});
     assert(x.person_name(&c));
     a[0] = joaat("boobie");
@@ -422,26 +450,29 @@ void test_sending()
     Messages x;
     start(x);
     x.define(J, 10, true, 11, 12, 1, 2, 3, false);
-    assert(x.send(J, w.slots) == Sent::later); // nothing loaded
-    w.live = make_model(w.slots + 2 * kRun);
-    assert(x.send(J, w.slots) == Sent::ok && w.sent.size() == 1 && x.kept == 1 && x.stand_in(0) == joaat("randy"));
-    assert(x.send(J, w.slots) == Sent::twice);
+    assert(x.send(J, false, w.slots) == Sent::later); // nothing loaded
+    w.live = make_model(w.slots + kRun);
+    assert(x.send(J, false, w.slots) == Sent::ok && w.sent.size() == 1 && x.kept == 1 && x.stand_in() == joaat("randy") && w.notified);
+    assert(x.send(J, false, w.slots) == Sent::twice);
     w.known = {joaat("dook")};
-    assert(x.send(L, w.slots) == Sent::ok && x.stand_in(1) == joaat("dook") && x.stand_in(0) == joaat("randy"));
+    x.set_player(1); // the other one knows other people
+    assert(x.send(L, true, w.slots) == Sent::ok && x.stand_in() == joaat("dook") && x.kept == 2 && !w.notified);
+    assert(load<uint32_t>(data(L) + 0x14) == joaat("dook"));
+    x.set_player(0);
+    assert(x.stand_in() == joaat("randy"));
     for (uint32_t i = 0; i < 60; ++i)
-        assert(x.send(kPrefix | (100 + i), w.slots) == Sent::ok && x.kept <= kKeep);
-    assert(w.deleted.size() == 61 - kKeep && w.deleted[0] == J && w.deleted[1] == (kPrefix | 100));
-    assert(load<uint32_t>(slot(w.live, w.slots + kRun)) == L); // the other phone's are untouched
+        assert(x.send(kPrefix | (100 + i), false, w.slots) == Sent::ok && x.kept <= kKeep);
+    assert(w.deleted.size() == 62 - kKeep && w.deleted[0] == J && w.deleted[1] == L && w.deleted[2] == (kPrefix | 100));
     for (int i = 0; i < w.slots; ++i)
         assert(load<uint64_t>(slot(w.live, i)) == 0); // and so are the game's
     put(at(w.vm) + 0x20, at(w.shared)); // another script's turn
-    assert(x.send(kPrefix | 900, w.slots) == Sent::later);
+    assert(x.send(kPrefix | 900, false, w.slots) == Sent::later);
     put(at(w.vm) + 0x20, at(w.story));
     w.finish = false;
-    assert(x.send(kPrefix | 900, w.slots) == Sent::failed);
+    assert(x.send(kPrefix | 900, false, w.slots) == Sent::failed);
     w.finish = true;
     put(at(w.shared) + 0xF8, kSharedCode + 1);
-    assert(x.send(kPrefix | 900, w.slots) == Sent::failed);
+    assert(x.send(kPrefix | 900, false, w.slots) == Sent::failed);
 }
 
 void test_loading_again()
@@ -449,35 +480,35 @@ void test_loading_again()
     Messages x;
     start(x);
     w.live = make_model(w.slots); // a save of the game that was not rebuilt
-    assert(x.send(J, w.slots) == Sent::failed && w.sent.empty());
+    assert(x.send(J, false, w.slots) == Sent::failed && w.sent.empty());
 
-    const uint64_t first = w.live = make_model(w.slots + 2 * kRun);
-    assert(x.send(J, w.slots) == Sent::later); // two, and nothing tells which
+    const uint64_t first = w.live = make_model(w.slots + kRun);
+    assert(x.send(J, false, w.slots) == Sent::later); // two, and nothing tells which
     enter(1, {first});
     enter(2, {1, 2});
     (void)data(1); // the game's own code works with it
     enter(0, {});
-    assert(x.send(J, w.slots) == Sent::ok);
+    assert(x.send(J, false, w.slots) == Sent::ok);
     assert(load<uint8_t>(load<uint64_t>(first + 0x18) + 0x24) == 1); // the mark leaves the flag alone
 
-    w.live = make_model(w.slots + 2 * kRun); // loaded again: the old ones are still there
+    w.live = make_model(w.slots + kRun); // loaded again: the old ones are still there
     enter(3, {w.live});
     (void)data(1);
     enter(0, {});
-    assert(x.send(J, w.slots) == Sent::ok && load<uint32_t>(slot(w.live, w.slots)) == J);
+    assert(x.send(J, false, w.slots) == Sent::ok && load<uint32_t>(slot(w.live, w.slots)) == J);
 
     // The collector copied it out of the young part; the copy it left there is dead.
     top = at(w.heap) + 0x30000;
-    const uint64_t young = make_model(w.slots + 2 * kRun);
+    const uint64_t young = make_model(w.slots + kRun);
     w.live = young;
     enter(1, {young});
     (void)data(1);
     enter(0, {});
-    assert(x.send(kPrefix | 7, w.slots) == Sent::ok);
+    assert(x.send(kPrefix | 7, false, w.slots) == Sent::ok);
     const uint64_t moved = at(w.heap) + 0x20000;
     std::memcpy(reinterpret_cast<void*>(moved), reinterpret_cast<void*>(young), 0x50);
     w.live = moved;
-    assert(x.send(kPrefix | 8, w.slots) == Sent::ok);
+    assert(x.send(kPrefix | 8, false, w.slots) == Sent::ok);
 }
 
 void test_tidying()
@@ -486,25 +517,28 @@ void test_tidying()
     start(x);
     int gone = 0;
     assert(x.tidy(w.slots, gone) == Sent::later && !gone);
-    w.live = make_model(w.slots + 2 * kRun);
+    w.live = make_model(w.slots + kRun);
     for (uint32_t i = 1; i <= 12; ++i) {
         x.define(kPrefix | i, 10, false, 0, 0, 0, 0, 0, false);
-        assert(x.send(kPrefix | i, w.slots) == Sent::ok);
+        assert(x.send(kPrefix | i, false, w.slots) == Sent::ok);
     }
     x.define(L, 10, true, 11, 12, 1, 2, 3, true);
-    assert(x.send(L, w.slots) == Sent::ok);
+    assert(x.send(L, false, w.slots) == Sent::ok);
     put(slot(w.live, 3), uint64_t{0x1234}); // one of the game's
     assert(x.tidy(w.slots, gone) == Sent::ok && !gone && w.deleted.empty()); // all known
     x.forget();
     x.define(kPrefix | 5, 10, false, 0, 0, 0, 0, 0, false);
     assert(x.tidy(w.slots, gone) == Sent::ok && gone == 8);
-    assert(x.tidy(w.slots, gone) == Sent::ok && gone == 4);
+    assert(x.tidy(w.slots, gone) == Sent::ok && gone == 4); // the other eleven and the last one
     assert(x.tidy(w.slots, gone) == Sent::ok && !gone);
     assert(load<uint32_t>(slot(w.live, w.slots)) == (kPrefix | 5) && !load<uint32_t>(slot(w.live, w.slots + 1)));
-    assert(!load<uint32_t>(slot(w.live, w.slots + kRun)) && load<uint32_t>(slot(w.live, 3)) == 0x1234);
+    assert(load<uint32_t>(slot(w.live, 3)) == 0x1234);
     assert(load<uint32_t>(data(L) + 0x10) == 900 && !(load<uint32_t>(data(L) + 0x28) & kPlaceCard));
     x.define(L, 10, false, 0, 0, 0, 0, 0, false); // the same number once more
-    assert(x.send(L, w.slots) == Sent::ok && x.kept == 1);
+    assert(x.send(L, false, w.slots) == Sent::ok && x.kept == 2);
+    w.known = {joaat("dook")};
+    x.set_player(1);
+    assert(x.tidy(w.slots, gone) == Sent::ok && !gone && x.stand_in() == joaat("dook")); // whom this one knows
 }
 
 void test_reminders()
@@ -514,7 +548,7 @@ void test_reminders()
         start(x);
         const auto pin = [&](bool want, uint32_t text, bool again = false) { return x.pin(want, text, again, w.slots); };
         assert(pin(true, 700) == Pinned::later);
-        w.live = make_model(w.slots + 2 * kRun);
+        w.live = make_model(w.slots + kRun);
         assert(pin(true, 700) == Pinned::later);
         w.reminders = make_reminders();
         w.move = move;
@@ -522,9 +556,9 @@ void test_reminders()
         add_reminder(w.reminders, 0, news);
         assert(pin(true, 700) == Pinned::yes && reminders(w.reminders, 0) == 1 && !w.asked); // he has not written yet
         x.define(L, 10, false, 0, 0, 0, 0, 0, false);
-        assert(x.send(L, w.slots) == Sent::ok);
+        assert(x.send(L, false, w.slots) == Sent::ok);
         assert(pin(true, 700) == Pinned::yes && x.direct && !w.made);
-        assert(reminders(w.reminders, 0) == 1 && reminders(w.reminders, 1) == 1 && w.unread[1] == 0); // the game's own is gone again
+        assert(reminders(w.reminders, 0) == 2 && reminders(w.reminders, 1) == 1 && w.unread == 0); // the game's own is gone again
         const auto mine = [&] { return reminder(w.reminders, 1, 0); };
         const auto told = [&] { return load<uint32_t>(load<uint64_t>(load<uint64_t>(mine() + 8) + 8) + 0x10); };
         assert(load<uint32_t>(mine()) == kReminder && told() == 2 && load<uint32_t>(mine() + 0x14) == 901);
@@ -535,21 +569,21 @@ void test_reminders()
         assert(pin(true, 701) == Pinned::yes && w.asked == asked && load<uint32_t>(mine() + 0x18) == 701); // other words
 
         // A message comes and is not read: the game adds its own, and one of him is enough. It is read: nothing changes.
-        const uint64_t unread[10] = {kThread[1], make_told(2), kMessagesApp};
-        add_reminder(w.reminders, 1, unread), w.unread[1] = 1;
-        assert(pin(true, 701) == Pinned::yes && reminders(w.reminders, 1) == 1 && load<uint32_t>(mine()) == kReminder && w.unread[1] == 1);
+        const uint64_t unread[10] = {kThread, make_told(2), kMessagesApp};
+        add_reminder(w.reminders, 0, unread), add_reminder(w.reminders, 1, unread), w.unread = 1;
+        assert(pin(true, 701) == Pinned::yes && reminders(w.reminders, 1) == 1 && load<uint32_t>(mine()) == kReminder && w.unread == 1);
         assert(w.asked == asked);
 
         put(w.reminders, uint64_t{0}); // a save was loaded with the message still unread: new lists, his from the game's
         put(w.handler, uint64_t{0});
         w.reminders = make_reminders();
-        add_reminder(w.reminders, 1, unread), w.unread[1] = 1;
+        add_reminder(w.reminders, 0, unread), add_reminder(w.reminders, 1, unread), w.unread = 1;
         assert(pin(true, 701) == Pinned::yes && x.direct && reminders(w.reminders, 1) == 1 && told() == 2 && w.asked == asked);
 
         put(w.reminders, uint64_t{0});
         put(w.handler, uint64_t{0});
         w.reminders = make_reminders();
-        w.unread[1] = 2; // it counts some it shows no reminder of
+        w.unread = 2; // it counts some it shows no reminder of
         assert(pin(true, 701) == Pinned::yes && x.direct && reminders(w.reminders, 1) == 1 && told() == 2);
 
         assert(pin(false, 701) == Pinned::no && reminders(w.reminders, 1) == 0);
@@ -560,23 +594,23 @@ void test_reminders()
     for (const bool deaf : {false, true}) { // the game's handler is of no help: the list of conversations, then
         Messages x;
         start(x);
-        w.live = make_model(w.slots + 2 * kRun);
+        w.live = make_model(w.slots + kRun);
         w.reminders = make_reminders();
         w.deaf = deaf, w.mute = !deaf;
-        assert(x.send(J, w.slots) == Sent::ok && x.pin(true, 700, true, w.slots) == Pinned::yes && !x.direct && w.made == 1);
+        assert(x.send(J, false, w.slots) == Sent::ok && x.pin(true, 700, true, w.slots) == Pinned::yes && !x.direct && w.made == 2);
         assert(reminders(w.reminders, 0) == 1 && load<uint32_t>(reminder(w.reminders, 0, 0)) == kReminder);
         const int asked = w.asked;
-        assert(x.pin(true, 700, false, w.slots) == Pinned::yes && w.asked == asked && w.made == 1); // not again and again
+        assert(x.pin(true, 700, false, w.slots) == Pinned::yes && w.asked == asked && w.made == 2); // not again and again
         w.deaf = w.mute = false;
-        w.unread[0] = 0;
+        w.unread = 0;
         assert(x.pin(true, 700, true, w.slots) == Pinned::yes && x.direct && reminders(w.reminders, 0) == 1); // later it is
     }
     Messages x; // another build of the program it lives in: never called
     start(x);
     put(at(w.modes) + 0xF8, kGameModesCode + 1);
-    w.live = make_model(w.slots + 2 * kRun);
+    w.live = make_model(w.slots + kRun);
     w.reminders = make_reminders();
-    assert(x.send(J, w.slots) == Sent::ok && x.pin(true, 700, true, w.slots) == Pinned::yes && !x.direct && !w.asked && w.made == 1);
+    assert(x.send(J, false, w.slots) == Sent::ok && x.pin(true, 700, true, w.slots) == Pinned::yes && !x.direct && !w.asked && w.made == 2);
 }
 
 void test_putting_away()
