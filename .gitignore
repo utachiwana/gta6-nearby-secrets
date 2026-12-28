@@ -1,0 +1,5 @@
+# build output and release artifacts (the ZIP is attached to GitHub Releases, not committed)
+dist/
+.local/
+*.log
+*.bak

@@ -1,0 +1,30 @@
+GTA VI Nearby Secrets 1.0.0
+===========================
+A contact in your phone texts you when collectibles, hidden loot, gang hideouts or drug labs are close by.
+
+Needs: GTA VI build 1.0.2.1 on VODKA 0.8 or newer, and VISE 0.9.1 or newer.
+
+Install
+1. Install or update VISE (VODKA launcher: Mods -> VISE, or Install-VISE.cmd from the VISE release).
+2. Close the game. Extract this ZIP into the VODKA folder (the one with vodka.exe). It adds:
+     scripts\nearby_secrets.luau
+     scripts\lib\nearby_secrets (a folder)
+     plugins\nearby-secrets.asi
+3. Start the game. In vise.log (next to vodka.exe) you should see:
+     nearby secrets: 1.0.0: ready
+
+Soon after your save loads, Lookout sends his first text.
+
+Settings: the button under his first text, a call to Lookout, or R3 + D-pad left held longer. There you choose what he
+texts about, the language (English, Russian), random tips, repeat time and vibration. A short hold of the same buttons
+marks the place from his last text on the map. The buttons are set in scripts\lib\nearby_secrets\config.luau; restart
+the game after changing them.
+
+Uninstall: delete the two files and the folder above. The game removes the conversation when it loads your save.
+
+Problems: attach vise.log (lines with "nearby secrets") to an issue.
+Full guide: https://github.com/utachiwana/gta6-nearby-secrets#readme
+License: MIT, see LICENSE.txt. Sources of the places and the menu: CREDITS.txt.
+
+Unofficial fan mod. Not affiliated with, endorsed by or sponsored by Rockstar Games or Take-Two Interactive.
+"Grand Theft Auto" and "GTA" are trademarks of their respective owners. No game files are included.
