@@ -36,6 +36,7 @@ local N = {
 
 	is_ipl_active = "0xEF42C48328864646", -- STREAMING::IS_IPL_ACTIVE_HASH
 	is_phone_out = "0x7030AF245D52AA90", -- MOBILE::_IS_PED_MOBILE_PHONE_ACTIVE
+	can_take_phone_out = "0x6F1311684178A291", -- MOBILE::_CAN_PED_ENTER_MOBILE_PHONE_STATE
 	blip_add_modifier = "0x40E921D099D2C9B5", -- MAP::BLIP_ADD_MODIFIER
 	get_blip_coords = "0x684259FCDFE3CE68", -- MAP::GET_BLIP_COORDS
 	remove_blip = "0xB8555AB50D3C3625", -- MAP::REMOVE_BLIP
@@ -104,7 +105,8 @@ type Place = { kind: string, id: string, x: number, y: number, z: number, group:
 type Area = { id: string, x: number, y: number, z: number, places: { Place }, inside: boolean, due: boolean }
 -- A message of his: its number, its line, the areas it is about, the middle of its circle. The phone shows one place in a
 -- message, so a text about several areas is followed by messages with nothing but a place: their line is PLACE.
-type Message = { hash: number, line: string, areas: { string }, x: number, y: number, z: number }
+-- One about the same area as a newer one is old: only the newest has the place to choose.
+type Message = { hash: number, line: string, areas: { string }, x: number, y: number, z: number, old: boolean? }
 
 local PLACE = "place"
 local NUMBERS = 0x57F00000 -- his messages in the game: this and a serial number. The first build had others, one conversation for each character
@@ -488,7 +490,11 @@ local function definition(m: Message): string
 		return string.format("%d %d", m.hash, words_of(m))
 	end
 	local card, card_on = cards(m)
-	return string.format("%d %d %d %d %.2f %.2f %.2f %d", m.hash, words_of(m), card, card_on, m.x, m.y, m.z, if is_marked(m) then 1 else 0)
+	if m.old then -- a place that came without words is left with its name
+		return string.format("%d %d", m.hash, if m.line == PLACE then card else words_of(m))
+	end
+	-- The plugin tells places apart by where they are, so two messages about one area must differ, if only by centimetres.
+	return string.format("%d %d %d %d %.2f %.2f %.2f %d", m.hash, words_of(m), card, card_on, m.x + m.hash % 64 * 0.02, m.y, m.z, if is_marked(m) then 1 else 0)
 end
 local function define_all()
 	emit("words", string.format("%d %d %s", label(words.name), label(words.old), picture))
@@ -547,6 +553,7 @@ local function shake()
 end
 
 local cannot_send = false
+local old_ones = true -- there may be messages with a newer one about the same area: see retire()
 local function send_next(now: number)
 	local w = waiting[1]
 	if w == nil or plugin == nil or now < w.again then
@@ -570,6 +577,7 @@ V.events.on("nearby-secrets:sent", function(answer: any)
 		table.insert(messages, w.m)
 		by_hash[w.m.hash] = w.m
 		tend_at = 0 -- the game has made a reminder of its own of it
+		old_ones = true
 		keep_messages()
 		if string.find(w.m.line, "^welcome") then
 			greeted = true
@@ -1080,6 +1088,7 @@ local function mark_found(p: Place, how: string)
 		-- One more, two more, several more. The place comes along: it is still on the map.
 		write("found_here" .. math.min(left, 3), a)
 		rename_circles()
+		define_about(a) -- the places in his messages are named after what is left
 		return
 	end
 	unmark({ a.id })
@@ -1445,6 +1454,48 @@ local function phone_is_open(): boolean -- VISE only sees its home screen, not a
 	local ok2, out = pcall(call, N.is_phone_out, "h->b", ped)
 	return ok and open == true or ok2 and out == true
 end
+-- One circle, one place to choose: in the newest message about it. Not while the phone is out: what is on its screen stays
+-- as it was when the conversation was opened.
+local function retire()
+	if not old_ones or plugin == nil or phone_is_open() then
+		return
+	end
+	old_ones = false
+	local newer: { [string]: boolean } = {}
+	for i = #messages, 1, -1 do
+		local m = messages[i]
+		local id = m.areas[1]
+		if id ~= nil then
+			if newer[id] and not m.old then
+				m.old = true
+				emit("define", definition(m))
+			end
+			newer[id] = true
+		end
+	end
+end
+-- The game opens the conversation from the notification only if the character can take the phone out at that moment; if not,
+-- the button does nothing. Someone who has just picked a thing up cannot, so on foot a message waits for free hands.
+local PATIENCE = 20 -- seconds: then it comes anyway
+local busy_at = 0
+local function hands_full(now: number): boolean
+	local w = waiting[1]
+	if w == nil or plugin == nil or w.m.hash ~= 0 or w.m.line == PLACE or on_wheels then
+		return false
+	end
+	local waited = now - w.since
+	local ok, can = pcall(call, N.can_take_phone_out, "h,i32,b->b", ped, -1, false)
+	if ok and can == false and not phone_is_open() then
+		busy_at = now
+	end
+	-- What was taken may count before the hand has moved, so after a find they have to stay free for a second.
+	local free_for = now - math.max(busy_at, w.since)
+	local wait = waited < PATIENCE and (busy_at == now or string.find(w.m.line, "^found") ~= nil and free_for < 1)
+	if not wait and waited > 1.5 then
+		log(string.format("%s waited %.1f s for free hands", w.m.line, waited))
+	end
+	return wait
+end
 -- Deletes his messages this script knows nothing of, and keeps him among the phone's reminders. The game makes those anew
 -- when a save is loaded, so it is looked at after every black screen and after each message.
 local pinned_as = ""
@@ -1776,11 +1827,14 @@ local function tick(dt: number)
 		check_marks()
 		keep_circles()
 	end
-	send_next(now)
+	if not hands_full(now) then
+		send_next(now)
+	end
 	look_wait += dt
 	if look_wait >= STEP then
 		look_wait = 0
 		look_who_plays()
+		retire()
 		tend(now)
 		look_around(now)
 	end

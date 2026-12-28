@@ -18,7 +18,7 @@
 2. Close the game, extract `nearby-secrets-v1.0.0.zip` into the VODKA folder (next to `vodka.exe`).
 3. Start the game and look for `nearby secrets: 1.0.0: ready` in `vise.log`. Lookout's first text comes soon after your save loads.
 
-**Got the very first ZIP?** The files were replaced later on release day, December 28, under the same version. Extract the new ZIP over the old files. Each place in a text is now marked on its own, Jason and Lucia share one conversation, and what lies inside a hideout or a lab is left for you to find. Lookout introduces himself again. Your settings, finds and circles stay.
+**Downloaded it before?** The files were replaced twice on release day, December 28, under the same version. If the SHA-256 of your ZIP is not the one in `SHA256SUMS.txt`, extract the new ZIP over the old files. Each place in a text is now marked on its own, Jason and Lucia share one conversation, and what lies inside a hideout or a lab is left for you to find. After a find he texts once your hands are free, so the notification opens. If you had the first files, Lookout introduces himself again. Your settings, finds and circles stay.
 
 Full guide: [README](https://github.com/utachiwana/gta6-nearby-secrets#readme) ([по-русски](https://github.com/utachiwana/gta6-nearby-secrets/blob/main/README.ru.md)). Problems: open an issue and attach the `nearby secrets` lines of `vise.log`.
 

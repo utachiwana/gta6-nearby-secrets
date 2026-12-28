@@ -16,10 +16,12 @@ First public release.
 
 ### Replaced on release day, December 28, 2026
 
-The files of 1.0.0 were replaced a few hours after they came out. Compared with the first ones:
+The files of 1.0.0 were replaced twice on the day they came out. Compared with the first ones:
 
 - A text about several places comes with a place for each of them, five at most. Each is put on the map on its own. Before, choosing the one place drew all the circles.
 - Product and watches inside a gang hideout or a lab are no longer named, neither in texts nor on the map. When the place is on the map already, there is no text and no circle for them.
 - Jason and Lucia share one conversation: he introduces himself once, and the same places are chosen on both phones.
 - Holding R3 and D-pad left briefly marks one place, the closest of the last text.
 - The conversations of the first build leave the save when it is loaded, and he introduces himself again. Settings, finds and circles stay.
+- When something else is left in the same circle, only the newest message has the place to choose. Before, two messages had the same one, choosing either acted on the last, and the older one kept the name of what was already taken.
+- After a find he waits until your hands are free, 20 seconds at most. Before, the text came while you were still picking the thing up, and the button that opens it did nothing.

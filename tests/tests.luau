@@ -31,6 +31,7 @@ native("far", N_.blip_add_modifier, function() return true end)
 native("blip", N_.get_blip_coords, function(id) local b = OUT.on_map[id] if b == nil then return 0, 0, 0 end return b[1], b[2], b[3] end)
 native("remove", N_.remove_blip, function(b) local id = buffer.readi32(b, 0) assert(OUT.on_map[id], "removed what is not there") OUT.on_map[id] = nil if id < 1000 then table.insert(OUT.removed, id) end buffer.writei32(b, 0, 0) end)
 
+native("hands", N_.can_take_phone_out, function(h, state, flag) assert(state == -1 and flag == false) return G.busy ~= true end)
 native("phone", N_.is_phone_out, function() if PLUGIN.gone_at and G.now >= PLUGIN.gone_at then G.phone, G.talk, PLUGIN.gone_at = false, false, nil end return G.phone or G.talk == true end)
 native("ipl", N_.is_ipl_active, function(h) assert(string.match(h, "^0x%x+$") and #h == 18, h) return G.burnt[h] == true end)
 native("timer", N_.get_game_timer, function() return G.timer end)
@@ -55,7 +56,7 @@ local function step(seconds, vx, vy)
 	end
 end
 local function test(name, fn)
-	for k, v in { x = 9000, y = 9000, z = 0, wheels = false, cam = true, cinema = false, faded = false, mission = false, stars = 0, room = 0, buildings = true, sets = true, frozen = false, held = {}, lang = "ru", phone = false, who = "player_jason", taken = {}, locs = {}, keys = {}, counts = {}, nodes = {}, cars = {}, burnt = {} } do G[k] = v end
+	for k, v in { x = 9000, y = 9000, z = 0, wheels = false, cam = true, cinema = false, faded = false, mission = false, stars = 0, room = 0, buildings = true, sets = true, frozen = false, held = {}, lang = "ru", busy = false, phone = false, who = "player_jason", taken = {}, locs = {}, keys = {}, counts = {}, nodes = {}, cars = {}, burnt = {} } do G[k] = v end
 	G.mine = nil
 	for k in store do store[k] = nil end
 	for _, k in { "notices", "shakes", "logs", "circles", "removed", "texts", "sent", "hints", "pins", "on_map", "blip_names" } do OUT[k] = {} end
@@ -170,7 +171,7 @@ for _, how in { { "on foot", false, 3 }, { "driving", true, 25 } } do
 		while #OUT.notices == 0 and G.x < a.x do step(0.1, how[3]) end
 		local d = a.x - G.x assert(#OUT.notices == 1 and d <= R and d > R - how[3] * 1.1 - 1, d)
 		assert(starts(OUT.notices[1], W.en.t)) step(1) assert(#OUT.shakes == 2)
-		local m = PLUGIN.defined[OUT.sent[1]] assert(m.card == W.en.kinds.t and math.abs(m.x - a.x) < 0.01 and math.abs(m.y - a.y) < 0.01 and m.on == "0")
+		local m = PLUGIN.defined[OUT.sent[1]] assert(m.card == W.en.kinds.t and math.abs(m.x - a.x) < 1.3 and math.abs(m.y - a.y) < 0.01 and m.on == "0")
 		step(60) assert(#OUT.notices == 1 and #OUT.shakes == 2, "said again while inside")
 	end)
 end
@@ -263,7 +264,7 @@ test("goods come before collectibles in one message, and its place is theirs", f
 	for _, a in areas do for _, b in areas do
 		if a.places[1].kind == "k" and #a.places == 1 and b.places[1].kind == "t" and math.abs(a.z - b.z) < 10 and math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) < 145 then
 			start() stand(a, 0) step(1) if #OUT.notices == 1 and string.find(OUT.notices[1], W.en.also_kinds.k, 1, true) then
-				assert(starts(OUT.notices[1], W.en.t), OUT.notices[1]) assert(math.abs(PLUGIN.defined[OUT.sent[1]].x - b.x) < 0.01) return
+				assert(starts(OUT.notices[1], W.en.t), OUT.notices[1]) assert(math.abs(PLUGIN.defined[OUT.sent[1]].x - b.x) < 1.3) return
 			end
 			error("no message for both")
 		end
@@ -279,12 +280,33 @@ end)
 test("two things in one circle: it stays until the second is found, and the message says so", function()
 	only("k") local a = some("k", 2) start() stand(a, 60) step(1) choose(1, true) local h = OUT.sent[1]
 	assert(PLUGIN.defined[h].card == W.en.kinds.k and PLUGIN.defined[h].shown == string.format(W.en.card_on, W.en.kinds.k))
-	local function take(p) G.x, G.y, G.z = p.x, p.y, p.z G.keys[tonumber(string.sub(p.rest, 2), 16)] = true step(2) end
+	local function take(p) G.x, G.y, G.z = p.x, p.y, p.z G.keys[tonumber(string.sub(p.rest, 2), 16)] = true step(3) end
 	take(a.places[1]) assert(newest() == W.en.found_here[1] and #OUT.removed == 0 and store.marks == a.id)
-	local m = PLUGIN.defined[OUT.sent[2]] assert(m.shown == string.format(W.en.card_on, W.en.kinds.k) and m.on == "1" and m.ids[1] ~= PLUGIN.defined[h].ids[1], "its place")
-	take(a.places[2]) assert(starts(newest(), W.en.found) and #OUT.removed == 1 and store.marks == "")
-	assert(PLUGIN.defined[h].card == W.en.card_done and PLUGIN.defined[OUT.sent[2]].card == W.en.card_done and not PLUGIN.picked[h])
-	start() step(1) assert(PLUGIN.defined[h].card == W.en.card_done, "after a restart")
+	local m = PLUGIN.defined[OUT.sent[2]] assert(m.shown == string.format(W.en.card_on, W.en.kinds.k) and m.on == "1", "its place") assert(PLUGIN.defined[h].card == nil and starts(PLUGIN.defined[h].text, W.en.k), "two places to choose for one circle")
+	choose(2, false) assert(#OUT.removed == 1 and store.marks == "") choose(2, true) assert(#OUT.circles == 2 and store.marks == a.id)
+	take(a.places[2]) assert(starts(newest(), W.en.found) and #OUT.removed == 2 and store.marks == "")
+	assert(PLUGIN.defined[h].card == nil and PLUGIN.defined[OUT.sent[2]].card == W.en.card_done and not PLUGIN.picked[h])
+	start() step(1) assert(PLUGIN.defined[h].card == nil and PLUGIN.defined[OUT.sent[2]].card == W.en.card_done, "after a restart")
+end)
+-- An area of two places of different kinds that are both told by the game: one is taken, the other is left.
+local function mixed() for _, a in areas do local p, q = a.places[1], a.places[2] if #a.places == 2 and p.kind ~= q.kind and string.find(KEYED, p.kind, 1, true) and string.find(KEYED, q.kind, 1, true) and not string.find(p.rest .. q.rest, ",", 1, true) then return a end end error("no such area") end
+test("one of two kinds is taken: every place in his messages is named after what is left", function()
+	local a = mixed() local p, q = a.places[1], a.places[2] store.on = { art = "on", waink = "on" } start() stand(a, 0) step(3)
+	local n for i, h in OUT.sent do if math.abs(PLUGIN.defined[h].x - a.x) < 1.3 and math.abs(PLUGIN.defined[h].y - a.y) < 0.01 then n = i end end assert(n, "no place for it") choose(n, true) local h = OUT.sent[n] local worded = PLUGIN.defined[h].text ~= nil
+	assert(string.find(PLUGIN.defined[h].card, ", ", 1, true), PLUGIN.defined[h].card)
+	G.talk = true G.x, G.y, G.z = p.x, p.y, p.z G.keys[tonumber(string.sub(p.rest, 2), 16)] = true step(3) assert(newest() == W.en.found_here[1])
+	local last = OUT.sent[#OUT.sent] local old, new = PLUGIN.defined[h], PLUGIN.defined[last]
+	assert(old.card == W.en.kinds[q.kind] and new.card == old.card, "the old name") assert(old.x ~= new.x, "the plugin cannot tell them apart")
+	G.talk = false step(1) old = PLUGIN.defined[h] assert(old.card == nil and (worded or old.text == W.en.kinds[q.kind]), "still two to choose") assert(PLUGIN.defined[last].card)
+end)
+test("after a find he waits for free hands, else the button under the notification does nothing", function()
+	only("k") local a = some("k", 2) local p = a.places[1] start() stand(a, 60) step(1) choose(1, true) G.busy = true
+	G.x, G.y, G.z = p.x, p.y, p.z G.keys[tonumber(string.sub(p.rest, 2), 16)] = true step(8) assert(#OUT.notices == 1, "with full hands")
+	G.busy = false step(0.7) assert(#OUT.notices == 1, "at once") step(0.6) assert(newest() == W.en.found_here[1])
+	G.busy = true local q = a.places[2] G.x, G.y, G.z = q.x, q.y, q.z G.keys[tonumber(string.sub(q.rest, 2), 16)] = true step(18) assert(#OUT.notices == 2) step(4) assert(#OUT.notices == 3, "never")
+end)
+test("at the wheel he does not wait", function()
+	local a = alone("t", 1, 300) start() G.wheels, G.busy = true, true stand(a, 60) step(1) assert(#OUT.notices == 1)
 end)
 test("on the street", function()
 	local a = alone("o", 1, 300) local t = a.places[1].things[1] start() stand(a, 60) step(1) assert(starts(OUT.notices[1], W.en.o))
@@ -292,7 +314,7 @@ test("on the street", function()
 end)
 test("a collectible: the game knows it", function()
 	local a = alone("k", 1, 300) local p = a.places[1] local key = tonumber(string.sub(p.rest, 2), 16) start() stand(a, 60) step(1) assert(starts(OUT.notices[1], W.en.k)) choose(1, true)
-	G.x, G.y, G.z = p.x, p.y, p.z step(10) assert((store.found or "") == "") G.keys[key] = true step(1) assert(starts(newest(), W.en.found))
+	G.x, G.y, G.z = p.x, p.y, p.z step(10) assert((store.found or "") == "") G.keys[key] = true step(2.5) assert(starts(newest(), W.en.found))
 	local b = alone("k", 1, 280, function(q) return q ~= p end) G.keys[tonumber(string.sub(b.places[1].rest, 2), 16)] = true stand(b, 60) step(20) assert(#OUT.notices == 2, "wrote about one the player has")
 end)
 test("a watch: the game counts one more, and only next to it", function()
@@ -437,7 +459,7 @@ test("neighbours share a text, and each has a place of its own", function()
 	start() stand(pair[1], 0) step(1) assert(#OUT.notices == 1 and string.find(OUT.notices[1], if again then W.en.again else string.format(W.en.also, W.en.also_kinds.k), 1, true))
 	step(30) stand(pair[2], 0) step(30) assert(#OUT.notices == 1, "the neighbour had its own message") local n = #OUT.sent assert(n >= 2 and #OUT.shakes == 2, "more than one sound")
 	local seen = {} for i, h in OUT.sent do local m = PLUGIN.defined[h] assert((m.text ~= nil) == (i == 1) and m.card and m.on == "0" and not seen[m.x .. " " .. m.y]) seen[m.x .. " " .. m.y] = true end
-	choose(2, true) assert(#OUT.circles == 1 and PLUGIN.picked[OUT.sent[2]] and not PLUGIN.picked[OUT.sent[1]] and math.abs(OUT.circles[1][1] - PLUGIN.defined[OUT.sent[2]].x) < 0.01)
+	choose(2, true) assert(#OUT.circles == 1 and PLUGIN.picked[OUT.sent[2]] and not PLUGIN.picked[OUT.sent[1]] and math.abs(OUT.circles[1][1] - PLUGIN.defined[OUT.sent[2]].x) < 1.3)
 	choose(1, true) assert(#OUT.circles == 2) choose(2, false) assert(#OUT.removed == 1 and PLUGIN.picked[OUT.sent[1]] and not PLUGIN.picked[OUT.sent[2]])
 	start() step(1) for i, h in OUT.sent do local m = PLUGIN.defined[h] assert((m.text ~= nil) == (i == 1) and m.on == (if i == 1 then "1" else "0"), "not the same after a restart") end
 end)
@@ -450,7 +472,7 @@ test("the buttons mark one place at a time, the closest first, also after a rest
 	local a = crowded() store.on = { art = "on", waink = "on" } start() stand(a, 0) step(3) assert(#OUT.sent == 5)
 	local off = {} for _, h in OUT.sent do local m = PLUGIN.defined[h] table.insert(off, math.sqrt((m.x - G.x) ^ 2 + (m.y - G.y) ^ 2)) end table.sort(off)
 	PLUGIN.answer = "later" start() step(1)
-	for i = 1, 5 do G.held = { R3 = true, DPAD_LEFT = true } step(0.6) G.held = {} step(0.1) assert(#OUT.circles == i, #OUT.circles .. " after " .. i) local c = OUT.circles[i] assert(math.abs(math.sqrt((c[1] - G.x) ^ 2 + (c[2] - G.y) ^ 2) - off[i]) < 0.1, "not the closest") end
+	for i = 1, 5 do G.held = { R3 = true, DPAD_LEFT = true } step(0.6) G.held = {} step(0.1) assert(#OUT.circles == i, #OUT.circles .. " after " .. i) local c = OUT.circles[i] assert(math.abs(math.sqrt((c[1] - G.x) ^ 2 + (c[2] - G.y) ^ 2) - off[i]) < 1.4, "not the closest") end
 	G.held = { R3 = true, DPAD_LEFT = true } step(0.6) G.held = {} step(0.1) assert(#OUT.circles == 5 and OUT.hints[1] == W.en.nothing)
 end)
 test("a text that could not be sent takes its places along", function()
@@ -483,7 +505,7 @@ test("random tips: off, in a mission, over a restart, only what is switched on, 
 	G.clock -= 40 * 3600 step(15) G.clock += 47 * 3600 step(15) assert(#OUT.notices == 1, "an older save: counted from its clock") G.clock += 3600 step(5) assert(#OUT.notices == 2)
 	store.set = { random = "m20" } start() step(1) open_menu() assert(shows("settings", M.random) == M.random[2].h12, "a value of the version before") shut() table.remove(OUT.notices) table.remove(OUT.sent)
 	only("w") store.random_from, store.told = 1, "" local ids = {} local left for _, p in all do if p.kind == "w" then if left == nil then left = p else table.insert(ids, p.id) end end end
-	store.found = table.concat(ids) start() step(3) assert(#OUT.notices == 2 and starts(OUT.notices[2], W.en.far_w) and math.abs(PLUGIN.defined[OUT.sent[2]].x - left.area.x) < 0.01)
+	store.found = table.concat(ids) start() step(3) assert(#OUT.notices == 2 and starts(OUT.notices[2], W.en.far_w) and math.abs(PLUGIN.defined[OUT.sent[2]].x - left.area.x) < 1.3)
 	store.random_from = 1 start() step(120) assert(#OUT.notices == 2, "nothing left, and still wrote")
 end)
 test("random tips: goods only from a building that can be looked into", function()
