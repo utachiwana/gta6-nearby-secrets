@@ -1,8 +1,8 @@
 --!strict
--- Nearby Secrets 1.0.0: a contact in your phone texts you when something worth taking is close by.
+-- Nearby Secrets 1.1.0: a contact in your phone texts you when something worth taking is close by.
 -- For GTA VI 1.0.2.1 on VODKA with VISE 0.9.1 or newer; needs plugins/nearby-secrets.asi, which puts his messages into the
 -- phone. What each part does is in docs/DEVELOPMENT.md.
-local VERSION = "1.0.0"
+local VERSION = "1.1.0"
 
 local CONFIG = require("nearby_secrets/config")
 local WORDS: any = require("nearby_secrets/words")
@@ -45,6 +45,7 @@ local N = {
 	is_discovered_location = "0xABB2FEE2751F2952", -- MISC::_IS_DISCOVERED_CONTENT_LOCATION
 	is_unavailable_location = "0x29517EB3D1233D86", -- MISC::_IS_UNAVAILABLE_CONTENT_LOCATION
 	get_game_timer = "0x582C0998B0981713", -- MISC::GET_GAME_TIMER
+	should_use_metric = "0x45ADEEF5A743238A", -- MISC::SHOULD_USE_METRIC_MEASUREMENTS
 	does_object_exist_at = "0x0BE8DEC0405B71D0", -- OBJECT::DOES_OBJECT_OF_TYPE_EXIST_AT_COORDS
 	set_control_shake = "0xECA72F2AB74C7793", -- PAD::SET_CONTROL_SHAKE
 	get_vehicle_ped_is_using = "0xE5D157829F6B52FE", -- PED::GET_VEHICLE_PED_IS_USING
@@ -342,6 +343,9 @@ end
 local words: any = WORDS.en
 local spoke: { [string]: number } = {}
 local plugin: string? = nil -- its version, once it has answered
+local why_not: string? = nil -- it has answered that it cannot work with this game
+local screen = false -- no phone for him, so his texts are shown on the screen
+local to_show: { string }, show_at = {}, 0 -- those texts, and when the next one may come
 local picture = PICTURE -- his own, once it is loaded
 local waiting: { { m: Message, since: number, again: number } } = {} -- to be sent, in this order
 local labels: { [string]: string } = {} -- the words each has now
@@ -458,12 +462,37 @@ end
 -- The phone's only sign of a chosen place is the button hint, so the words on the place say it too. They change while the
 -- conversation is open, and the plugin finds the place on the screen by the number of its words: it differs from message to
 -- message. VISE has 512 numbers in a session; 64 go round, more than one conversation holds.
+local px, py, pz = 0, 0, 0 -- where the player is
+local metric = true -- as set in the game
+local called: { [number]: string } = {} -- by message: what is on its place, without how far it is
+local function how_far(x: number, y: number): string? -- to the middle of the circle: the thing itself is not given away
+	if px == 0 and py == 0 then
+		return nil
+	end
+	local units = words.units
+	local off = math.sqrt((x - px) ^ 2 + (y - py) ^ 2)
+	local small = if metric then off else off / 0.3048
+	if small < 995 then
+		return string.format(if metric then units.m else units.ft, tostring(math.max(math.floor(small / 10 + 0.5), 1) * 10))
+	end
+	local big = if metric then off / 1000 else off / 1609.344
+	local text = if big < 9.95 then string.gsub(string.format("%.1f", big), "%.", units.point) else string.format("%.0f", big)
+	return string.format(if metric then units.km else units.mi, text)
+end
+local function name_card(m: Message, name: string): (number, number)
+	local n = m.hash % 64
+	local off = if m.old then nil else how_far(m.x, m.y)
+	if off == nil then
+		return label(name, "card" .. n), label(string.format(words.card_on, name), "card_on" .. n)
+	end
+	return label(string.format(words.card_far, name, off), "card" .. n), label(string.format(words.card_on_far, name, off), "card_on" .. n)
+end
 local function cards(m: Message): (number, number)
 	local open = false
 	for _, id in m.areas do
 		open = open or area_by_id[id] ~= nil and unfinished(area_by_id[id])
 	end
-	local n = m.hash % 64
+	called[m.hash] = nil :: any
 	if not open then
 		return label(words.card_done), label(words.card_done, "card_done")
 	end
@@ -472,9 +501,11 @@ local function cards(m: Message): (number, number)
 		table.insert(about, area_by_id[id])
 	end
 	local name = name_of(about)
-	return label(name, "card" .. n), label(string.format(words.card_on, name), "card_on" .. n)
+	if not m.old then
+		called[m.hash] = name
+	end
+	return name_card(m, name)
 end
-local px, py, pz = 0, 0, 0 -- where the player is
 local function is_welcome(m: Message): boolean
 	return string.find(m.line, "^welcome") ~= nil
 end
@@ -534,8 +565,8 @@ local function write(line: string, a: Area?)
 end
 
 -- Not from him: the game's small tip. Never VISE::_SHOW_HINT: that one covers the screen and takes the buttons.
-local function hint(text: string)
-	local ok, id, why = pcall(V.gameui.notice, "tip", "", text, nil, 5)
+local function hint(text: string, seconds: number?)
+	local ok, id, why = pcall(V.gameui.notice, "tip", "", text, nil, seconds or 5)
 	if not ok or type(id) ~= "number" then
 		log_once("no tip: " .. tostring(if ok then why else id))
 	end
@@ -593,9 +624,14 @@ V.events.on("nearby-secrets:sent", function(answer: any)
 	elseif how == "twice" then
 		w.m.hash = 0 -- the save has this number already: the next one
 	elseif how == "failed" or clock() - w.since > 60 then
+		local shown = how == "failed" and not is_welcome(w.m)
+		if shown then
+			table.insert(to_show, text_of(w.m.line))
+			show_at = math.max(show_at, clock() + (if cannot_send then 0 else 6)) -- after the hint below
+		end
 		repeat -- and the places that came with it
 			for _, id in (table.remove(waiting, 1) :: any).m.areas do
-				told[id] = nil -- he may try again when the player comes back
+				told[id] = if shown then told[id] else nil -- he may try again when the player comes back
 			end
 		until waiting[1] == nil or waiting[1].m.line ~= PLACE
 		log("a message was dropped: " .. how)
@@ -604,6 +640,9 @@ V.events.on("nearby-secrets:sent", function(answer: any)
 			hint(words.cannot)
 		end
 	end
+end)
+V.events.on("nearby-secrets:off", function(why: any)
+	why_not = tostring(why)
 end)
 V.events.on("nearby-secrets:ready", function(version: any)
 	if plugin == nil then
@@ -1420,7 +1459,7 @@ local function look_for_cars(now: number, mine: string?)
 					emit("define", definition(m))
 				end
 			end
-		elseif a == nil and wanted[node] and group_of.c.level ~= "off" and plugin ~= nil and not same(mine, model) then
+		elseif a == nil and wanted[node] and group_of.c.level ~= "off" and (plugin ~= nil or screen) and not same(mine, model) then
 			local ok, h = pcall(call, N.get_closest_vehicle, "v3,f32,u64,i32->h", px, py, pz, RADIUS, model, 0)
 			local x, y, z
 			if ok and vise.native.handle_valid(h) then
@@ -1471,6 +1510,32 @@ local function retire()
 				emit("define", definition(m))
 			end
 			newer[id] = true
+		end
+	end
+end
+-- The phone reads the words on the places when it opens the conversation, so how far they are is kept up to date before
+-- that: a few at a time, and all of them as the phone comes out.
+local next_card, was_open = 0, false
+local function keep_distances()
+	local open = phone_is_open()
+	local all = open and not was_open
+	was_open = open
+	if plugin == nil or open and not all then
+		return
+	end
+	local ok, is = pcall(call, N.should_use_metric, "->b")
+	metric = not ok or is ~= false
+	local left = if all then math.huge else 8
+	for _ = 1, #messages do
+		next_card = next_card % #messages + 1
+		local m = messages[next_card]
+		local name = called[m.hash]
+		if name ~= nil and not m.old then
+			name_card(m, name)
+			left -= 1
+			if left <= 0 then
+				break
+			end
 		end
 	end
 end
@@ -1596,7 +1661,7 @@ local function look_around(now: number)
 			end
 		end
 	end
-	if plugin == nil or #waiting > 0 or now - last_at < CONFIG.gap then
+	if plugin == nil and not screen or #waiting > 0 or now - last_at < CONFIG.gap then
 		return
 	end
 	greet(now)
@@ -1736,20 +1801,40 @@ local function set_up_ui(now: number)
 	define_contact()
 	log(string.format("%s: ready, %d places in %d areas, contact %s", VERSION, #places, #areas, tostring(contact ~= nil)))
 end
-local function ask_plugin(now: number) -- without it he has no way to write
-	if plugin ~= nil or not set_up or now < try_at or asked > 6 then
+-- What he writes when the phone is out of reach: one text after another, each long enough to be read.
+local function show_next(now: number)
+	if screen then
+		for _, w in waiting do
+			if w.m.line ~= PLACE then
+				table.insert(to_show, text_of(w.m.line))
+			end
+		end
+		table.clear(waiting)
+	end
+	if #to_show > 0 and now >= show_at and is_playing() then
+		show_at = now + 11
+		hint(table.remove(to_show, 1) :: string, 10)
+		shake()
+		second_pulse = now + 0.28
+	end
+end
+
+local function ask_plugin(now: number) -- without it he writes on the screen
+	if plugin ~= nil or not set_up or now < try_at then
 		return
 	end
-	try_at = now + 5
 	asked += 1
+	try_at = now + (if asked < 6 then 5 else 60) -- it may still be waiting for the game to let it in
 	emit("hello", "")
 	if plugin ~= nil then
 		log("plugin " .. tostring(plugin))
+		screen = false
 		emit("forget", "") -- what a script before this one has said
 		define_all()
-	elseif asked == 6 then
-		log("plugins/nearby-secrets.asi does not answer: he cannot write")
-		hint(words.no_plugin)
+	elseif not screen and (why_not ~= nil or asked >= 6) then
+		log("he writes on the screen: " .. (why_not or "plugins/nearby-secrets.asi does not answer"))
+		screen = true
+		table.insert(to_show, 1, words.no_plugin)
 	end
 end
 
@@ -1830,6 +1915,7 @@ local function tick(dt: number)
 	if not hands_full(now) then
 		send_next(now)
 	end
+	show_next(now)
 	look_wait += dt
 	if look_wait >= STEP then
 		look_wait = 0
@@ -1837,6 +1923,7 @@ local function tick(dt: number)
 		retire()
 		tend(now)
 		look_around(now)
+		keep_distances()
 	end
 end
 

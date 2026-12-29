@@ -28,11 +28,14 @@ local function native(name, hash, fn) NATIVES[hash] = { name, fn } end
 local subs = {}
 local PLUGIN = { on = true, answer = "ok", defined = {}, picked = {}, words = nil, save = {}, tends = 0 }
 local function deliver(name, payload) for _, fn in subs[name] or {} do fn(payload) end end
+-- The words on a place without how far it is; that has a test of its own.
+local function plain(card) return if card == nil then nil else (string.gsub(string.gsub(card, " %([%d.,]+ [^%s%),]+%)$", ""), "%([%d.,]+ [^%s%),]+, ", "(")) end
 -- What plugins/nearby-secrets.asi does with the events.
 local function plugin(name, text)
+	if PLUGIN.off and name == "nearby-secrets:hello" then deliver("nearby-secrets:off", PLUGIN.off) end
 	if not PLUGIN.on then return end
 	assert(#text <= 4096, "an event carries 4 KB")
-	if name == "nearby-secrets:hello" then deliver("nearby-secrets:ready", "1.0.0")
+	if name == "nearby-secrets:hello" then deliver("nearby-secrets:ready", "1.1.0")
 	elseif name == "nearby-secrets:words" then assert(string.match(text, "^%d+ %d+ %x+$")) PLUGIN.words = text
 	elseif name == "nearby-secrets:define" then
 		for one in string.gmatch(text, "[^;]+") do
@@ -40,7 +43,7 @@ local function plugin(name, text)
 			if hash == nil then hash, label = string.match(one, "^(%d+) (%d+)$") end
 			assert(hash, "not understood: " .. one)
 			local h = tonumber(hash) assert(bit32.band(h, 0xFFF00000) == 0x57F00000 and bit32.band(h, 0xFFFFF) > 0 and (label ~= "0" or card))
-			PLUGIN.defined[h] = { text = OUT.texts[tonumber(label)], card = card and OUT.texts[tonumber(card)], shown = shown and OUT.texts[tonumber(shown)], ids = card and { card, shown }, x = tonumber(x), y = tonumber(y), on = on }
+			PLUGIN.defined[h] = { text = OUT.texts[tonumber(label)], card = plain(card and OUT.texts[tonumber(card)]), shown = plain(shown and OUT.texts[tonumber(shown)]), ids = card and { card, shown }, x = tonumber(x), y = tonumber(y), on = on }
 			PLUGIN.picked[h] = on == "1"
 		end
 	elseif name == "nearby-secrets:away" then PLUGIN.away += 1 if PLUGIN.slow then PLUGIN.gone_at = G.now + PLUGIN.slow deliver("nearby-secrets:leaving", "") end

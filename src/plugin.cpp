@@ -1,4 +1,4 @@
-// Nearby Secrets 1.0.0 - the part of the mod that is not Luau: his conversation in the phone.
+// Nearby Secrets 1.1.0 - the part of the mod that is not Luau: his conversation in the phone.
 //
 // A VISE plugin for GTA VI 1.0.2.1. It hooks the natives the game's scripts ask about text messages (messages.hpp says
 // what each is for) and talks to scripts/nearby_secrets.luau by VISE events. All payloads are a line of numbers:
@@ -17,7 +17,8 @@
 //   nearby-secrets:tended  deleted yes|no|later|failed
 //   nearby-secrets:away                             put the phone away; when that works, the answer is
 //   nearby-secrets:leaving
-//   nearby-secrets:hello                            asks for nearby-secrets:ready <version>
+//   nearby-secrets:hello                            asks for nearby-secrets:ready <version>, or
+//   nearby-secrets:off     why                      there will be no messages in this session. No answer: not yet
 
 #include <vise.hpp>
 #include <vise_natives.hpp>
@@ -31,22 +32,24 @@
 #include <string>
 
 #include "messages.hpp"
+#include "script_call.hpp"
 
 namespace {
 
-constexpr char kModVersion[] = "1.0.0";
+constexpr char kModVersion[] = "1.1.0";
 
 using tips::NativeCtx;
 using Handler = void(NativeCtx*);
 
 constexpr uint64_t kTlsIndexRva = 0x06E08B2Cu, kYoungRva = 0x0ABCE178u, kHeapRva = 0x0ABCE1E8u, kCallRva = 0x03DE1F10u, kChangedRva = 0x044CCAB0u;
 constexpr uint8_t kChangedStart[] = {0x56, 0x48, 0x83, 0xEC, 0x30, 0x83, 0x79, 0x10, 0x00, 0x48, 0x89, 0xCE}; // UIEVENTS::_EVENTS_UI_NOTIFY_OBJECT_CHANGED
-constexpr uint8_t kCallStart[] = {0x41, 0x57, 0x41, 0x56, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xEC, 0x30};
 
 vise::Host host{nullptr};
 tips::Messages messages;
 uint64_t image = 0, image_size = 0;
-bool on = false;
+std::atomic<bool> on{false}; // the hooks answer. Until all of them are in place each goes on to the game
+std::string off;             // why there will be no messages in this session
+int tries = 0;               // to hook the game
 
 void logf(vise_log_level_t level, const char* format, ...)
 {
@@ -370,6 +373,102 @@ void VISE_CALL on_hello(void*, vise_str_view_t, vise_str_view_t)
 {
     if (on)
         (void)host.emit_event("nearby-secrets:ready", std::string("\"") + kModVersion + "\"");
+    else if (!off.empty())
+        (void)host.emit_event("nearby-secrets:off", "\"" + off + "\"");
+}
+
+// ---- Start ----
+
+void give_up(const char* format, ...) // the script then writes on the screen
+{
+    char text[300];
+    va_list args;
+    va_start(args, format);
+    std::vsnprintf(text, sizeof text, format, args);
+    va_end(args);
+    off = text;
+    logf(VISE_LOG_WARN, "nearby secrets: %s; his messages are off", text);
+}
+
+bool find_game()
+{
+    vise_target_image_info_v1 target{};
+    target.size = sizeof target;
+    if (host.target_image(&target) != VISE_OK || !target.base_address) {
+        give_up("the game was not recognised");
+        return false;
+    }
+    image = target.base_address;
+    image_size = target.image_size;
+    if (image_size <= kHeapRva) {
+        give_up("the game is smaller than build 1.0.2.1");
+        return false;
+    }
+    const auto* call = reinterpret_cast<const uint8_t*>(image + kCallRva);
+    const tips::Call found = tips::script_call_at(call);
+    if (found == tips::Call::other) {
+        char bytes[3 * tips::kCallKnown + 1]{};
+        for (size_t i = 0; i < tips::kCallKnown; ++i)
+            std::snprintf(bytes + 3 * i, 4, " %02X", call[i]);
+        give_up("the function at %llX is not that of build 1.0.2.1:%s", static_cast<unsigned long long>(kCallRva), bytes);
+        return false;
+    }
+    if (found == tips::Call::hooked)
+        logf(VISE_LOG_INFO, "nearby secrets: the function at %llX is hooked by the runner or another mod; going through it",
+             static_cast<unsigned long long>(kCallRva));
+    messages.env = {&readable, &script_machine, &heap_parts, &young_part, &script_call, &chosen, nullptr, nullptr};
+    if (std::memcmp(reinterpret_cast<const void*>(image + kChangedRva), kChangedStart, sizeof kChangedStart) == 0)
+        messages.env.changed = &changed;
+    else
+        host.log(VISE_LOG_WARN, "nearby secrets: an open conversation will not show a choice until it is opened again");
+    return true;
+}
+
+// Those that are in place already wait for the rest. VISE cannot hook a function while a thread is in its first bytes and
+// says to try again later.
+void hook_game()
+{
+    constexpr int most = 60;
+    ++tries;
+    for (Hook& k : hooks) {
+        if (vise_handle_valid(k.handle))
+            continue;
+        vise_hook_desc_v1 d{};
+        d.size = sizeof d;
+        d.target_rva = k.rva;
+        d.detour = reinterpret_cast<void*>(k.detour);
+        d.original = reinterpret_cast<void**>(&k.game);
+        d.expected = k.length ? k.start : nullptr;
+        d.expected_len = k.length;
+        const auto st = host.register_hook(&d, &k.handle);
+        if (st == VISE_OK)
+            continue;
+        if (st == VISE_ERR_UNAVAILABLE && tries < most) {
+            if (tries == 1)
+                logf(VISE_LOG_INFO, "nearby secrets: the function at %llX is busy, trying again", static_cast<unsigned long long>(k.rva));
+            return;
+        }
+        // All or nothing: half of the answers would leave the game with a message it knows only half of.
+        for (Hook& done : hooks)
+            if (vise_handle_valid(done.handle)) {
+                (void)host.unregister_hook(done.handle);
+                done.handle = {};
+            }
+        give_up("the function at %llX cannot be hooked (status %d, %s)", static_cast<unsigned long long>(k.rva), static_cast<int>(st),
+                st == VISE_ERR_ALREADY_REGISTERED ? "another VISE plugin has it" : st == VISE_ERR_UNAVAILABLE ? "busy all the time"
+                                                                                : "not as in build 1.0.2.1, or hooked by something else");
+        return;
+    }
+    on = true;
+    logf(VISE_LOG_INFO, "nearby secrets %s: his conversation is ready", kModVersion);
+}
+void VISE_CALL on_tick(void*, double dt)
+{
+    static double wait = 0;
+    if (on || !off.empty() || (wait += dt) < 1)
+        return;
+    wait = 0;
+    hook_game();
 }
 
 } // namespace
@@ -384,41 +483,6 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* api, vise_plugin_info_v1* info)
     if (const auto st = vise::fill_info(info, "nearby-secrets", kModVersion, "Nearby Secrets contributors"); st != VISE_OK)
         return st;
     host = h;
-    vise_target_image_info_v1 target{};
-    target.size = sizeof target;
-    if (host.target_image(&target) != VISE_OK || !target.base_address) {
-        host.log(VISE_LOG_WARN, "nearby secrets: the game was not recognised; his messages are off");
-        return VISE_OK;
-    }
-    image = target.base_address;
-    image_size = target.image_size;
-    if (image_size <= kHeapRva || std::memcmp(reinterpret_cast<const void*>(image + kCallRva), kCallStart, sizeof kCallStart) != 0) {
-        host.log(VISE_LOG_WARN, "nearby secrets: not build 1.0.2.1; his messages are off");
-        return VISE_OK;
-    }
-    messages.env = {&readable, &script_machine, &heap_parts, &young_part, &script_call, &chosen, nullptr, nullptr};
-    if (std::memcmp(reinterpret_cast<const void*>(image + kChangedRva), kChangedStart, sizeof kChangedStart) == 0)
-        messages.env.changed = &changed;
-    else
-        host.log(VISE_LOG_WARN, "nearby secrets: an open conversation will not show a choice until it is opened again");
-    for (Hook& k : hooks) {
-        vise_hook_desc_v1 d{};
-        d.size = sizeof d;
-        d.target_rva = k.rva;
-        d.detour = reinterpret_cast<void*>(k.detour);
-        d.original = reinterpret_cast<void**>(&k.game);
-        d.expected = k.length ? k.start : nullptr;
-        d.expected_len = k.length;
-        if (const auto st = host.register_hook(&d, &k.handle); st != VISE_OK) {
-            // All or nothing: half of the answers would leave the game with a message it knows only half of.
-            for (Hook& done : hooks)
-                if (vise_handle_valid(done.handle))
-                    (void)host.unregister_hook(done.handle);
-            logf(VISE_LOG_WARN, "nearby secrets: the function at %llX cannot be hooked (status %d); his messages are off",
-                 static_cast<unsigned long long>(k.rva), static_cast<int>(st));
-            return VISE_OK;
-        }
-    }
     vise_handle_t ignored{};
     (void)host.subscribe_event("nearby-secrets:words", &on_words, nullptr, &ignored);
     (void)host.subscribe_event("nearby-secrets:define", &on_define, nullptr, &ignored);
@@ -429,8 +493,10 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* api, vise_plugin_info_v1* info)
     (void)host.subscribe_event("nearby-secrets:tend", &on_tend, nullptr, &ignored);
     (void)host.subscribe_event("nearby-secrets:away", &on_away, nullptr, &ignored);
     (void)host.subscribe_event("nearby-secrets:hello", &on_hello, nullptr, &ignored);
-    on = true;
-    logf(VISE_LOG_INFO, "nearby secrets %s: his conversation is ready", kModVersion);
+    if (find_game())
+        hook_game();
+    if (!on && off.empty() && host.register_tick(&on_tick, nullptr, &ignored) != VISE_OK)
+        give_up("the game was busy, and VISE gives no ticks to try again");
     return VISE_OK;
 }
 

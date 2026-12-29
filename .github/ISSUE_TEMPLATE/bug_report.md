@@ -11,10 +11,10 @@ labels: bug
 <!-- The line "nearby secrets: tip ... about ..." from vise.log is enough. -->
 
 **Versions**
-- Nearby Secrets: <!-- 1.0.0 -->
+- Nearby Secrets: <!-- 1.1.0 -->
 - Game build: <!-- 1.0.2.1 -->
-- VODKA / VISE:
+- Launcher (VODKA or VODKA Continued, its version and renderer) / VISE:
 - Other mods:
 
 **Log**
-Attach `vise.log` (next to `vodka.exe`) or its lines with `nearby secrets`. It can contain folder paths from your PC; remove them if you don't want to share them.
+Attach `vise.log` (next to `vodka.exe` or `vodka-continued.exe`) or its lines with `nearby secrets`. It can contain folder paths from your PC; remove them if you don't want to share them.

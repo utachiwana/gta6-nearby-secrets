@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-1.0.0-ff2e88?style=for-the-badge">
+  <img alt="version" src="https://img.shields.io/badge/version-1.1.0-ff2e88?style=for-the-badge">
   <img alt="game build" src="https://img.shields.io/badge/GTA%20VI%20build-1.0.2.1-ff9a5a?style=for-the-badge">
   <img alt="VISE" src="https://img.shields.io/badge/VISE-0.9.1%2B-7a8bff?style=for-the-badge">
   <img alt="license" src="https://img.shields.io/badge/license-MIT-2ff0d0?style=for-the-badge">
@@ -29,15 +29,15 @@
   You get a circle to search. The finding is still yours.
 </p>
 
-<p align="center"><sub>A GTA 6 (Grand Theft Auto VI) mod for <a href="https://github.com/skuza-oss/vodka">VODKA</a> and <a href="https://github.com/letilav0/VISE">VISE</a></sub></p>
+<p align="center"><sub>A GTA 6 (Grand Theft Auto VI) mod for <a href="https://github.com/skuza-oss/vodka">VODKA</a>, <a href="https://codefloe.com/ClemEsBot1/vodka-continued">VODKA Continued</a> and <a href="https://github.com/letilav0/VISE">VISE</a></sub></p>
 
 > Also known as: GTA 6 nearby collectibles mod, GTA VI hidden loot finder, GTA 6 mod that tells you when collectibles are near, GTA 6 collectibles without a guide or interactive map, GTA VI exploration mod, GTA 6 phone contact mod.
 
 |  |  |
 | --- | --- |
-| Mod version | **1.0.0** |
+| Mod version | **1.1.0** |
 | Game build | **1.0.2.1** |
-| Launcher | **VODKA 0.8 or newer** |
+| Launchers | **VODKA 0.8 or newer**, **[VODKA Continued](https://codefloe.com/ClemEsBot1/vodka-continued) 1.1.2 or newer** |
 | Required | **[VISE](https://github.com/letilav0/VISE/releases/latest) 0.9.1 or newer** |
 | OS | Windows 10/11 x64 |
 | Mode | Offline single player |
@@ -69,7 +69,7 @@ With **Nearby Secrets** you just play, and the world speaks up when there's a re
 </p>
 
 1. **The text.** It comes when you enter an area with something in it. He writes about the same area again after 12 hours of game time at the earliest, and only if you come back.
-2. **The circle.** Open the conversation and choose the place in the message. A circle appears on the map, named after what's in it, and a purple magnifying glass leads you there on the minimap. Choose the place again to remove it. When several things are close together he sends one text with up to five places under it, and each gets its circle only when you choose it. To mark the last place without the phone, hold R3 and D-pad left briefly. If the text came with several, each hold adds the closest one left.
+2. **The circle.** Open the conversation and choose the place in the message. A circle appears on the map, named after what's in it, and a purple magnifying glass leads you there on the minimap. Choose the place again to remove it. Next to its name is how far it is in a straight line, as of when you took the phone out. When several things are close together he sends one text with up to five places under it, and each gets its circle only when you choose it. To mark the last place without the phone, hold R3 and D-pad left briefly. If the text came with several, each hold adds the closest one left.
 3. **The find.** A place is done when the thing is taken. He texts you, and the circle leaves the map. If you don't care for a place, cross it out in his menu.
 
 **Bored? He has something for you.** Every 12 hours of game time he also sends a random place you haven't found, anywhere on the map. Make that 6 hours or one, two or three days, or turn it off.
@@ -99,16 +99,16 @@ He doesn't write about what your map already shows, like shops you can rob. For 
 
 ## 🌴 Requirements
 
-1. **GTA VI build 1.0.2.1** run through **VODKA 0.8 or newer**. You must supply your own copy of the game. This mod contains no game files.
+1. **GTA VI build 1.0.2.1** run through **VODKA 0.8 or newer** or **VODKA Continued 1.1.2 or newer**. You must supply your own copy of the game. This mod contains no game files.
 2. **VISE 0.9.1 or newer**.
 
 ## 🚗 Installation
 
-**Step 1. Install VISE**, if you do not have it yet. In the VODKA launcher open **Mods → VISE**. Or download `VISE-Runner-Bundle-*-windows-x64.zip` from the [VISE releases](https://github.com/letilav0/VISE/releases/latest), extract it and run `Install-VISE.cmd`.
+**Step 1. Install VISE**, if you do not have it yet. In the launcher open **Mods → VISE**. Or download `VISE-Runner-Bundle-*-windows-x64.zip` from the [VISE releases](https://github.com/letilav0/VISE/releases/latest), extract it and run `Install-VISE.cmd`.
 
-**Step 2. Get the mod.** Download `nearby-secrets-v1.0.0.zip` from the [Releases](../../releases/latest) page. Close the game and extract the ZIP into your VODKA folder, the one with `vodka.exe`. The files go to `scripts` and `plugins`.
+**Step 2. Get the mod.** Download `nearby-secrets-v1.1.0.zip` from the [Releases](../../releases/latest) page. Close the game and extract the ZIP into your launcher's folder, the one with `vodka.exe` or `vodka-continued.exe`. The files go to `scripts` and `plugins`.
 
-**Step 3. Check.** Start the game. `vise.log`, next to `vodka.exe`, should have the line `nearby secrets: 1.0.0: ready`. Lookout's first text comes soon after your save loads, and the button under it opens his settings.
+**Step 3. Check.** Start the game. `vise.log` in the same folder should have the line `nearby secrets: 1.1.0: ready`. Lookout's first text comes soon after your save loads, and the button under it opens his settings.
 
 To remove the mod, delete `nearby_secrets.luau` from `scripts`, the folder `nearby_secrets` from `scripts\lib` and `nearby-secrets.asi` from `plugins`. The game removes the conversation by itself when it loads your save. The list of what you found is in `scripts\.data\nearby_secrets.json`.
 
@@ -142,12 +142,16 @@ Yes. Every kind has its own switch in his menu.
 **Can I start using it in the middle of the game?**
 Yes. Cards, magazines, street art and WAiNK locations you already have don't come up, and neither do hideouts and labs that are on your map. Watches and doubloons are the exception, see below.
 
+**Why does he write on the screen and not in the phone?**
+The mod couldn't get into the phone. Another mod may be using the same part of the game, or `nearby-secrets.asi` is missing from `plugins`. The reason is in `vise.log`, in the line with `he writes on the screen`. Tips and circles still work. Briefly hold R3 and D-pad left to mark his last place.
+
 **Does it change my saves?**
 His conversation is kept in the save like any other. Without the mod the game drops it and the save loads as usual.
 
 ## 🧩 Limitations
 
 - Game build 1.0.2.1 only.
+- In VODKA Continued use the normal renderer. Its experimental native renderer has no official mod support yet. The mod no longer takes it for another game build, but there may be no texts about cars for Randy.
 - The mod can't recognize a locked door, and the game doesn't say whether a collectible can be reached yet.
 - If the goods aren't laid out in a building right now, you get no tip. For the same reason random tips are rarely about product indoors.
 - The game doesn't say which watches and doubloons you already have. The mod knows the ones you take while it's running.
@@ -159,7 +163,7 @@ His conversation is kept in the save like any other. Without the mod the game dr
 
 ## 🆘 Something went wrong? Open an issue
 
-Open a [new issue](../../issues/new/choose), say where it happened, and attach `vise.log` from the folder with `vodka.exe`. The log can contain folder paths from your PC.
+Open a [new issue](../../issues/new/choose), say where it happened, and attach `vise.log` from the folder with `vodka.exe` or `vodka-continued.exe`. The log can contain folder paths from your PC.
 
 ## 🛠 Building from source
 
@@ -186,6 +190,7 @@ How it works, where the data comes from and how to run the tests is in the [deve
 - [CompletionistVI](https://github.com/bigFloofster/completionistVI) by bigFloofster (MIT), where the hideouts, labs, collectibles and watches come from. The goods, their prices and their places are read from the game's own files.
 - [VISE](https://github.com/letilav0/VISE) by letilav0 (MIT), the script extender this mod runs on, and its UI kit.
 - [VODKA](https://github.com/skuza-oss/vodka) by skuza.
+- [VODKA Continued](https://codefloe.com/ClemEsBot1/vodka-continued) by ClemEsBot1 and contributors.
 - The full list is in [CREDITS.md](CREDITS.md). Released under the [MIT License](LICENSE).
 
 <p align="center">

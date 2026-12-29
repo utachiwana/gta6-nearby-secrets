@@ -13,6 +13,7 @@
 | `scripts/lib/nearby_secrets/letters.*`, `lookout.png` | Russian letters for the menu (`tools/font.ps1`) and his picture (`tools/avatar.ps1`). |
 | `src/messages.hpp` | His conversation: what the game's natives answer about it, and sending. |
 | `src/plugin.cpp` | The hooks, memory, and the events between the plugin and the script. |
+| `src/script_call.hpp` | How the game's function that runs script functions is recognised, hooked by someone else or not. |
 | `tests/run.sh <folder with luau>` | Runs the script against a stand-in for the game. |
 | `tests/menu.sh <folder with luau> <output folder>` | Walks through the menu with the real UI kit; `tests/frames.ps1` makes pictures of it. |
 | `tests/messages_test.cpp` | Runs `messages.hpp` on a made-up script heap; `build.sh` builds and starts it. |
@@ -29,6 +30,7 @@ The game's scripts ask natives about every message: its record (`_GET_TEXT_MESSA
 - **One conversation on both phones.** The game puts a conversation on the phone of each of its people (`0x6E57ED` when a message comes, `0x36185A` after a load), and `story000` makes a reminder for each. So the plugin names Jason, Lucia and the stand-in there. To the phone's screens (`gamemodes`) three people are a group, with their number and names on it, so those get two: the stand-in first, as the first one who is not the player is the other side, and the one played now. The plugin tells who asks by the program in the call frame (`0x08`).
 - **Several places.** The screens take the first place of a message and no more (`gamemodes` `0x2CC7C3`, `0x104D..`). A message without words is only its place, so a text about several areas is the text with the first of them and then a message for each of the others, sent without sound and notification. The script keeps those with the line `place`.
 - **One circle, one place to choose.** The plugin knows the chosen message by its place, so two messages about one area are kept a few centimetres apart, and `retire` takes the place out of the older one as soon as the phone is away.
+- **How far it is** is part of the words on the place. The phone reads them when it opens the conversation, so `keep_distances` renews them while the phone is away, eight every half second, and all of them as it comes out. It is measured to the middle of the circle. `text_set` uses the same slot again for the same number.
 - **Opening it from the notification.** The phone's button (`shared` `0x7EE9EA`) does nothing while `MOBILE::_CAN_PED_ENTER_MOBILE_PHONE_STATE` is false, as it is while a thing is being picked up. `hands_full` holds a message back until then on foot; the log says `found_here1 waited 2.4 s for free hands`.
 - **The messages' object** is found by its class in the script heap. After a save is loaded again the old one stays in memory for a while; the live one is marked in three unused bytes when the game's own code works with it.
 - **His name.** The game names a conversation only if the other side is among the contacts, so a known contact stands in, and his name and picture are put in where the game asks because of our message (seen in the script's call frames).
@@ -36,7 +38,11 @@ The game's scripts ask natives about every message: its record (`_GET_TEXT_MESSA
 - **What is chosen.** The game shows it only by the button hint and its waypoint. Ours has two words for a place, and the plugin changes them in an open conversation as `gamemodes` `func_2CD64E` does for the game's places: the label at `0x10` of the card, then `_EVENTS_UI_NOTIFY_OBJECT_CHANGED`. The card is found in the script heap by its class and its label, so every message has labels of its own.
 - **The save.** Our slots come after all of the game's, and the data's version number is a different one. The game's update code then makes room when an old save is loaded, and drops our messages when a save is loaded without the mod. What the messages said is in `scripts/.data/nearby_secrets.json`.
 
-Everything is hooked or nothing: if one function is not as expected, the plugin says so in the log and stays off.
+Everything is hooked or nothing. A function VISE cannot hook at that moment (`VISE_ERR_UNAVAILABLE`, a thread is in its first bytes) is tried again every second for a minute, and until all are in place the hooks go on to the game. If one is not as expected or taken, the plugin takes the others out and answers `nearby-secrets:hello` with `nearby-secrets:off` and the reason.
+
+**Without the plugin** (`screen` in the script) he writes on the screen: no answer after six questions, or `off`. Everything but the conversation works, as the script finds the places and draws the circles itself. The plugin is still asked once a minute, and he goes back to the phone when it answers. A text the phone does not take is shown on the screen too.
+
+The function that runs script functions (`0x03DE1F10`) is called, not hooked, and others hook it: the native renderer of VODKA Continued puts a jump over its first 14 bytes (`native/crates/hustler-pc/src/scene/natives.rs`). So a jump there is fine as long as the code after it is the game's, except for the load of thread-local data, which runners rewrite. The log then says `the function at 3DE1F10 is hooked by the runner or another mod`; if it is not recognised, the log has its bytes.
 
 ## Kinds of place
 
@@ -99,9 +105,10 @@ The scripts in `tools/` are a record of the work, not a finished pipeline.
 
 | Line | Meaning |
 | --- | --- |
-| `nearby secrets 1.0.0: his conversation is ready` | The plugin has its hooks. |
-| `nearby secrets: 1.0.0: ready, 1061 places in 853 areas, contact true` | The script is set up. |
-| `nearby secrets: plugin 1.0.0` | They talk to each other. |
+| `nearby secrets 1.1.0: his conversation is ready` | The plugin has its hooks. |
+| `nearby secrets: 1.1.0: ready, 1061 places in 853 areas, contact true` | The script is set up. |
+| `nearby secrets: plugin 1.1.0` | They talk to each other. |
+| `nearby secrets: he writes on the screen: ...` | No phone for him, and why. The line of the plugin before it says more. |
 | `nearby secrets: tip t2 about AbCd, 90 km/h` | A tip, its line and areas. |
 | `nearby secrets: message 57F00001 sent, 1 of his in the save data, stand-in ...` | The game took it. 0 means it is not in the save data. |
 | `nearby secrets: keeps quiet: a mission` / `may write again` | Something is near, but this is not the moment: a cutscene, a mission or the police. |

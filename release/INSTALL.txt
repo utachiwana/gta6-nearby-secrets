@@ -1,17 +1,18 @@
-GTA VI Nearby Secrets 1.0.0
+GTA VI Nearby Secrets 1.1.0
 ===========================
 A contact in your phone texts you when collectibles, hidden loot, gang hideouts or drug labs are close by.
 
-Needs: GTA VI build 1.0.2.1 on VODKA 0.8 or newer, and VISE 0.9.1 or newer.
+Needs: GTA VI build 1.0.2.1 on VODKA 0.8 or newer or VODKA Continued 1.1.2 or newer, and VISE 0.9.1 or newer.
 
 Install
-1. Install or update VISE (VODKA launcher: Mods -> VISE, or Install-VISE.cmd from the VISE release).
-2. Close the game. Extract this ZIP into the VODKA folder (the one with vodka.exe). It adds:
+1. Install or update VISE (in the launcher: Mods -> VISE, or Install-VISE.cmd from the VISE release).
+2. Close the game. Extract this ZIP into the launcher's folder (the one with vodka.exe or
+   vodka-continued.exe). It adds:
      scripts\nearby_secrets.luau
      scripts\lib\nearby_secrets (a folder)
      plugins\nearby-secrets.asi
-3. Start the game. In vise.log (next to vodka.exe) you should see:
-     nearby secrets: 1.0.0: ready
+3. Start the game. In vise.log (in the same folder) you should see:
+     nearby secrets: 1.1.0: ready
 
 Soon after your save loads, Lookout sends his first text.
 
@@ -19,6 +20,9 @@ Settings: the button under his first text, a call to Lookout, or R3 + D-pad left
 texts about, the language (English, Russian), random tips, repeat time and vibration. A short hold of the same buttons
 marks the place from his last text on the map. The buttons are set in scripts\lib\nearby_secrets\config.luau; restart
 the game after changing them.
+
+If Lookout writes on the screen and not in the phone, the mod could not get into the phone. The reason is in vise.log, in
+the line with "he writes on the screen". Tips and circles still work.
 
 Uninstall: delete the two files and the folder above. The game removes the conversation when it loads your save.
 

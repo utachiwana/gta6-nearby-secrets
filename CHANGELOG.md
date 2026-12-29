@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.0
+
+- Works with VODKA Continued 1.1.2 and newer. A hook of its experimental native renderer was taken for another build of the game, and the mod turned itself off.
+- If the phone can't be reached, he writes on the screen. Tips and circles go on working, and holding R3 and D-pad left briefly marks his last place. Before, the whole mod went silent.
+- If the game is busy when the mod connects to the phone, the mod tries again for a minute. Before, it gave up until the next start.
+- `vise.log` says exactly why the phone can't be reached.
+- Every place in his messages says how far it is from you, in a straight line, as of when you take the phone out. Meters or feet, as set in the game.
+
 ## 1.0.0
 
 First public release.

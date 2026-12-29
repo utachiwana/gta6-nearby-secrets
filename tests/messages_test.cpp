@@ -1,5 +1,6 @@
 // messages.hpp on a made-up game: its script heap, classes, call frames and script functions. No Windows, no game.
 #include "../src/messages.hpp"
+#include "../src/script_call.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -629,10 +630,34 @@ void test_putting_away()
     assert(!x.put_away());
 }
 
+void test_script_call()
+{
+    const uint8_t game[kCallKnown] = {0x41, 0x57, 0x41, 0x56, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xEC, 0x30, 0x48, 0x8B,
+                                      0x41, 0x08, 0x48, 0x89, 0xCE, 0x65, 0x48, 0x8B, 0x0C, 0x25, 0x58, 0x00, 0x00, 0x00, 0x4C, 0x89,
+                                      0xCB, 0x44, 0x89, 0xC5, 0x49, 0x89, 0xD6, 0x44, 0x8B, 0xB8, 0x48, 0x03, 0x00, 0x00}; // from 1.0.2.1
+    const auto with = [&](size_t from, std::vector<uint8_t> bytes) {
+        std::vector<uint8_t> code(game, game + sizeof game);
+        std::copy(bytes.begin(), bytes.end(), code.begin() + from);
+        return script_call_at(code.data());
+    };
+    assert(with(0, {}) == Call::game);
+    assert(with(21, {0xE8, 1, 2, 3, 4, 0x90, 0x90, 0x90, 0x90}) == Call::game); // the rewritten load
+    const std::vector<uint8_t> native{0xE9, 1, 2, 3, 4, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC}; // VODKA Continued
+    assert(with(0, native) == Call::hooked);
+    assert(with(0, {0xE9, 1, 2, 3, 4}) == Call::hooked);
+    assert(with(0, {0xFF, 0x25, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8}) == Call::hooked);
+    assert(with(0, {0x48}) == Call::other);
+    assert(with(14, {0x90}) == Call::other && with(45, {0x01}) == Call::other); // another build
+    std::vector<uint8_t> other(kCallKnown, 0xCC); // a jump, and nothing of the game after it
+    std::copy(native.begin(), native.end(), other.begin());
+    assert(script_call_at(other.data()) == Call::other);
+}
+
 } // namespace
 
 int main()
 {
+    test_script_call();
     test_answers();
     test_choosing();
     test_open_conversation();

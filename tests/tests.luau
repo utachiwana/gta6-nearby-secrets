@@ -32,6 +32,7 @@ native("blip", N_.get_blip_coords, function(id) local b = OUT.on_map[id] if b ==
 native("remove", N_.remove_blip, function(b) local id = buffer.readi32(b, 0) assert(OUT.on_map[id], "removed what is not there") OUT.on_map[id] = nil if id < 1000 then table.insert(OUT.removed, id) end buffer.writei32(b, 0, 0) end)
 
 native("hands", N_.can_take_phone_out, function(h, state, flag) assert(state == -1 and flag == false) return G.busy ~= true end)
+native("metric", N_.should_use_metric, function() return G.metric end)
 native("phone", N_.is_phone_out, function() if PLUGIN.gone_at and G.now >= PLUGIN.gone_at then G.phone, G.talk, PLUGIN.gone_at = false, false, nil end return G.phone or G.talk == true end)
 native("ipl", N_.is_ipl_active, function(h) assert(string.match(h, "^0x%x+$") and #h == 18, h) return G.burnt[h] == true end)
 native("timer", N_.get_game_timer, function() return G.timer end)
@@ -56,7 +57,7 @@ local function step(seconds, vx, vy)
 	end
 end
 local function test(name, fn)
-	for k, v in { x = 9000, y = 9000, z = 0, wheels = false, cam = true, cinema = false, faded = false, mission = false, stars = 0, room = 0, buildings = true, sets = true, frozen = false, held = {}, lang = "ru", busy = false, phone = false, who = "player_jason", taken = {}, locs = {}, keys = {}, counts = {}, nodes = {}, cars = {}, burnt = {} } do G[k] = v end
+	for k, v in { x = 9000, y = 9000, z = 0, wheels = false, cam = true, cinema = false, faded = false, mission = false, stars = 0, room = 0, buildings = true, sets = true, frozen = false, held = {}, lang = "ru", metric = true, busy = false, phone = false, who = "player_jason", taken = {}, locs = {}, keys = {}, counts = {}, nodes = {}, cars = {}, burnt = {} } do G[k] = v end
 	G.mine = nil
 	for k in store do store[k] = nil end
 	for _, k in { "notices", "shakes", "logs", "circles", "removed", "texts", "sent", "hints", "pins", "on_map", "blip_names" } do OUT[k] = {} end
@@ -64,6 +65,7 @@ local function test(name, fn)
 	G.talk, PLUGIN.away, PLUGIN.slow, PLUGIN.gone_at = false, 0, 0, nil
 	PLUGIN.save, PLUGIN.tends, PLUGIN.pinned, PLUGIN.who = {}, 0, nil, nil
 	store.edition, store.greeted, store.set = 3, "yes", { random = "off" } -- his first text and the random tips are tested on their own
+	PLUGIN.off = nil
 	PLUGIN.on, PLUGIN.answer, PLUGIN.defined, PLUGIN.picked, PLUGIN.words = true, "ok", {}, {}, nil
 	local ok, err = pcall(fn)
 	for _, l in OUT.logs do
@@ -305,6 +307,24 @@ test("after a find he waits for free hands, else the button under the notificati
 	G.busy = false step(0.7) assert(#OUT.notices == 1, "at once") step(0.6) assert(newest() == W.en.found_here[1])
 	G.busy = true local q = a.places[2] G.x, G.y, G.z = q.x, q.y, q.z G.keys[tonumber(string.sub(q.rest, 2), 16)] = true step(18) assert(#OUT.notices == 2) step(4) assert(#OUT.notices == 3, "never")
 end)
+test("every place in his messages says how far it is, as of when the phone comes out", function()
+	local a = alone("t", 1, 300) start() stand(a, 60) step(1) local ids = PLUGIN.defined[OUT.sent[1]].ids
+	local function says(i) return OUT.texts[tonumber(ids[i])] end
+	assert(says(1) == W.en.kinds.t .. " (60 m)" and says(2) == W.en.kinds.t .. " (60 m, On Your Map)", says(1) .. says(2))
+	stand(a, 347) step(1) assert(says(1) == W.en.kinds.t .. " (350 m)", says(1)) stand(a, 996) step(1) assert(says(1) == W.en.kinds.t .. " (1.0 km)", says(1))
+	stand(a, 12340) step(1) assert(says(1) == W.en.kinds.t .. " (12 km)", says(1)) stand(a, 2) step(1) assert(says(1) == W.en.kinds.t .. " (10 m)", says(1))
+	G.metric = false stand(a, 100) step(1) assert(says(1) == W.en.kinds.t .. " (330 ft)", says(1)) stand(a, 2414) step(1) assert(says(1) == W.en.kinds.t .. " (1.5 mi)", says(1))
+	G.metric = true stand(a, 500) G.talk = true step(1) assert(says(1) == W.en.kinds.t .. " (500 m)", "not as the phone came out: " .. says(1)) stand(a, 800) step(1) assert(says(1) == W.en.kinds.t .. " (500 m)", "changed on the screen")
+	G.talk = false store.set = { language = "ru", random = "off" } start() stand(a, 1234) step(3) ids = PLUGIN.defined[OUT.sent[1]].ids assert(says(1) == W.ru.kinds.t .. " (1,2 км)" and says(2) == W.ru.kinds.t .. " (1,2 км, на карте)", says(1))
+	store.found = a.places[1].id start() step(3) ids = PLUGIN.defined[OUT.sent[1]].ids assert(says(1) == W.ru.card_done, says(1))
+end)
+test("many messages: all distances are right soon, and at once when the phone comes out", function()
+	local kept, live = {}, 0 for i, a in areas do if i <= 50 then table.insert(kept, string.format("%d k1 %s %.2f %.2f %.2f;", 0x57F00000 + i, a.id, a.x, a.y, a.z)) end end
+	store.messages, store.serial = table.concat(kept), 50 G.x, G.y = 5000, 5000 start() step(2)
+	local function wrong() local n = 0 live = 0 for i = 1, 50 do local d = PLUGIN.defined[0x57F00000 + i] local a = areas[i]
+		if d.card and d.card ~= W.en.card_done then live += 1 local km = string.match(OUT.texts[tonumber(d.ids[1])], "%(([%d.]+) km%)$") if km == nil or math.abs(tonumber(km) - math.sqrt((a.x - G.x) ^ 2 + (a.y - G.y) ^ 2) / 1000) > 0.51 then n += 1 end end end return n end
+	assert(wrong() == 0 and live > 40, live) G.x, G.y = -9000, -9000 step(4) assert(wrong() == 0, "after a while") G.x, G.y, G.talk = 9500, 9500, true step(0.6) assert(wrong() == 0, "as the phone comes out")
+end)
 test("at the wheel he does not wait", function()
 	local a = alone("t", 1, 300) start() G.wheels, G.busy = true, true stand(a, 60) step(1) assert(#OUT.notices == 1)
 end)
@@ -483,8 +503,27 @@ test("the game is not ready to take it: tried again; a number the save has alrea
 	local a = alone("t", 1, 300) start() PLUGIN.answer = "later" stand(a, 60) step(10) assert(#OUT.notices == 0) PLUGIN.answer = "ok" step(1) assert(#OUT.notices == 1)
 	G.clock += 13 * 3600 stand(a, 300) step(15) PLUGIN.answer = "twice" stand(a, 60) step(0.5) PLUGIN.answer = "ok" step(2) assert(#OUT.notices == 2 and OUT.sent[2] > OUT.sent[1] + 1)
 end)
-test("without the plugin: one hint, no pop-ups instead", function()
-	local a = alone("t", 1, 300) PLUGIN.on = false start() stand(a, 60) step(60) assert(#OUT.hints == 1 and OUT.hints[1] == W.en.no_plugin and #OUT.notices == 0 and store.told == nil, "taken for told")
+test("no answer from the plugin: he writes on the screen, and the buttons mark the place", function()
+	local a = alone("t", 1, 300) PLUGIN.on = false start() step(40) assert(#OUT.hints == 1 and OUT.hints[1] == W.en.no_plugin and #OUT.shakes > 0)
+	stand(a, 60) step(15) assert(#OUT.hints == 2 and starts(OUT.hints[2], W.en.t) and #OUT.notices == 0 and store.told ~= nil, "no tip on the screen")
+	assert(#OUT.circles == 0) G.held = { R3 = true, DPAD_LEFT = true } step(0.5) G.held = {} step(0.5) assert(#OUT.circles == 1, "no circle")
+	step(120) assert(#OUT.hints == 2, "the same again")
+end)
+test("the plugin says that it cannot work with this game: the screen at once, the reason in the log", function()
+	local a = alone("t", 1, 300) PLUGIN.on, PLUGIN.off = false, "another build" start() stand(a, 60) step(14)
+	assert(#OUT.hints == 2 and OUT.hints[1] == W.en.no_plugin and starts(OUT.hints[2], W.en.t)) local ok = false
+	for _, l in OUT.logs do ok = ok or string.find(l, "he writes on the screen: another build", 1, true) ~= nil end assert(ok, "no reason")
+end)
+test("a plugin that is let in late: back to the phone", function()
+	local a = alone("t", 1, 300) PLUGIN.on = false start() step(40) PLUGIN.on = true step(65) local n = #OUT.hints
+	stand(a, 60) step(10) assert(#OUT.notices == 1 and #OUT.hints == n, "not on the phone")
+end)
+test("several places in one text and a cutscene: one text on the screen, after it", function()
+	local a = alone("t", 1, 300) PLUGIN.on = false start() step(45) G.cam = false stand(a, 60) step(5) assert(#OUT.hints == 1) G.cam = true step(15) assert(#OUT.hints == 2)
+end)
+test("the phone does not take a text: it is on the screen", function()
+	local a = alone("t", 1, 300) start() PLUGIN.answer = "failed" stand(a, 60) step(20)
+	assert(#OUT.notices == 0 and #OUT.hints == 2 and OUT.hints[1] == W.en.cannot and starts(OUT.hints[2], W.en.t) and store.told ~= nil)
 end)
 test("flying over says nothing", function()
 	local a = alone("t", 1, 300) start() stand(a, 30) G.z = a.z + 120 step(4) assert(#OUT.notices == 0)

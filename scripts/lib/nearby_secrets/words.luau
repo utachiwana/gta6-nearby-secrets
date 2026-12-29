@@ -16,6 +16,9 @@ local en = {
 		k = "a trading card", m = "a magazine", u = "something in the water", b = "a gold doubloon", a = "some street art", s = "something for WAiNK",
 	},
 	card_on = "%s (On Your Map)",
+	card_far = "%s (%s)", -- how far it is
+	card_on_far = "%s (%s, On Your Map)",
+	units = { m = "%s m", km = "%s km", ft = "%s ft", mi = "%s mi", point = "." },
 	card_done = "Already Found",
 	card_menu = "Settings",
 	t = {
@@ -72,7 +75,7 @@ local en = {
 	cannot = "Lookout can't text you. The reason is in vise.log.",
 
 	stop_first = "Stop to open the settings.",
-	no_plugin = "Lookout can't text you. Check that nearby-secrets.asi is in the plugins folder.",
+	no_plugin = "Lookout can't reach your phone, so his texts will show up here. The reason is in vise.log. To circle his last place on the map, briefly hold R3 and D-pad left.",
 	levels = { on = "On", less = "Rarely", off = "Off" },
 	menu = {
 		title = "LOOKOUT",
@@ -116,6 +119,9 @@ local ru: typeof(en) = {
 		k = "карточка", m = "журнал", u = "что-то в воде", b = "дублон", a = "граффити", s = "точка WAiNK",
 	},
 	card_on = "%s (на карте)",
+	card_far = "%s (%s)",
+	card_on_far = "%s (%s, на карте)",
+	units = { m = "%s м", km = "%s км", ft = "%s фт", mi = "%s ми", point = "," },
 	card_done = "Уже найдено",
 	card_menu = "Настройки",
 	t = {
@@ -172,7 +178,7 @@ local ru: typeof(en) = {
 	cannot = "Наводчик не может написать. Причина в vise.log.",
 
 	stop_first = "Остановитесь, чтобы открыть настройки.",
-	no_plugin = "Наводчик не может написать. Проверьте, что nearby-secrets.asi лежит в папке plugins.",
+	no_plugin = "Телефон недоступен, поэтому Наводчик пишет прямо на экран. Причина в vise.log. Чтобы отметить последнее место на карте, ненадолго зажмите R3 и крестовину влево.",
 	levels = { on = "Вкл.", less = "Редко", off = "Выкл." },
 	menu = {
 		title = "НАВОДЧИК",
